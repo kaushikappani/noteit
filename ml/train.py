@@ -42,6 +42,9 @@ def parse_args(argv=None):
     ap.add_argument("--backbone", default=DEFAULT_BACKBONE,
                     help=f"KerasHub preset ({', '.join(BACKBONES)}) or a local preset dir")
     ap.add_argument("--init-weights", default=None, help="backbone weights from pretrain_mlm.py")
+    ap.add_argument("--resume-from", default=None,
+                    help="continue training a saved model.keras (e.g. artifacts_v0/model.keras) instead of "
+                         "building a new one; --backbone must be the one it was trained with")
     ap.add_argument("--no-strip-accents", action="store_true",
                     help="keep the preset's strip_accents=False instead of overriding it to True")
     ap.add_argument("--emails", default="data/emails.jsonl")
@@ -110,8 +113,13 @@ def train_one(args, mode_name, loss_weights, net_out_dir, enc_items, splits, ref
     import model_def as md
 
     lr = args.lr or md.BACKBONES.get(args.backbone, (None, None, 1e-4))[2]
-    backbone = md.load_backbone(args.backbone, args.init_weights)
-    net = md.build_model(backbone, dropout=args.dropout)
+    if args.resume_from:
+        # Custom layers are registered by importing model_def above.
+        net = keras.saving.load_model(args.resume_from, compile=False)
+        print(f"[{mode_name}] resuming from {args.resume_from}")
+    else:
+        backbone = md.load_backbone(args.backbone, args.init_weights)
+        net = md.build_model(backbone, dropout=args.dropout)
     trainer = md.MultitaskTrainer(net, loss_weights=loss_weights, name=f"trainer_{mode_name}")
 
     email_train = [i for i in splits["train"] if i in enc_items]
