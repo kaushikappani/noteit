@@ -1,0 +1,17 @@
+# Offline training toolkit -- never deployed.
+# Python 3.11 or 3.12 recommended (TensorFlow 2.21 also ships 3.13 wheels).
+# On Linux/macOS keras-hub pulls in tensorflow-text, which pins TensorFlow to the
+# same minor version, hence the TF 2.21 pin. Native Windows: TF is CPU-only and
+# tensorflow-text is not installed (KerasHub then uses its pure-Python tokenizer).
+tensorflow>=2.21,<2.22
+keras>=3.8              # model.export(format="onnx"); keras-hub 0.34 itself requires keras>=3.16
+keras-hub~=0.34.0       # pinned: tokenizer behaviour is part of the server contract
+tf2onnx>=1.17.0         # Keras' ONNX export (TF backend) requires >= 1.17
+onnx>=1.16
+onnxruntime>=1.20
+datasets>=3.0
+scikit-learn>=1.4
+numpy>=1.26
+
+# Optional: zero-shot pre-annotation for Label Studio (preannotate.py). Pulls in PyTorch.
+# gliner>=0.2.20

@@ -1,0 +1,9 @@
+# Training data (scrubbed emails, FinEE derivatives, Label Studio exports) never goes into git.
+data/
+# Models, reports, ONNX exports
+artifacts*/
+*.onnx
+.venv/
+__pycache__/
+# ONNX external-data temp files left by quantisation pre-processing
+*.data

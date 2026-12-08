@@ -1,0 +1,24 @@
+noteit transaction-encoder training toolkit (ml/)
+
+This toolkit, and models trained with it, use data derived from:
+
+  "FinEE Dataset" by Ranjit Behera
+  https://huggingface.co/datasets/Ranjit0034/finee-dataset
+  Licensed under the Apache License, Version 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0)
+
+The dataset was MODIFIED before use (see prepare_finee.py):
+  * Filtered: only English (language "en" or absent) and ASCII-dominant
+    messages; only rows whose labelled amount occurs exactly once in the
+    message text; only rows whose debit/credit label agrees with the verbs in
+    the text; OTP, payment-request, advance-notice/due, failed/reversed,
+    credit-card bill payment, statement and promotional messages removed;
+    duplicates removed.
+  * Relabelled: the amount was converted to a character span
+    (TRANSACTION_AMOUNT); debit/credit mapped to EXPENSE / INCOME / REFUND;
+    categories remapped to Needs / Wants / Food / Investments / Others, kept
+    only for EXPENSE rows whose merchant occurs in the text; all other labels
+    discarded.
+
+The original dataset is not redistributed in this repository; prepare_finee.py
+downloads it from the Hugging Face Hub.
