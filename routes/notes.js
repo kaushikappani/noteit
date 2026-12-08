@@ -1,5 +1,7 @@
 const express = require("express");
-const { Note, User, NoteHistory, NoteAccess } = require("../config/models");
+const mongoose = require("mongoose");
+const { Note, User, NoteHistory, NoteAccess, Remainder } = require("../config/models");
+const { cancelReminder } = require("../functions/remainderJobs");
 const asyncHandler = require("express-async-handler");
 const jwt = require("jsonwebtoken");
 const { protect, stockProtect } = require("../middleware/protect");
@@ -17,6 +19,19 @@ const ttl = 600;
 const keyFunction = (req) => `cache:${req.user._id}:${req.originalUrl}`;
 const redisCacheUtil = new RedisCacheUtil(redisUrl, ttl, keyFunction);
 const router = express.Router();
+
+/**
+ * Drop the cached note lists after a change. Both lists, because a note moves
+ * between them (archive / unarchive) and either can contain a deleted note —
+ * clearing only /api/notes left archived and deleted notes showing for up to
+ * the cache's 10 minutes.
+ */
+const invalidateNoteLists = async (userId) => {
+    await Promise.all([
+        redisCacheUtil.remove(`cache:${userId}:/api/notes`),
+        redisCacheUtil.remove(`cache:${userId}:/api/notes/archived`),
+    ]);
+};
 
 router.route("/").get(
     protect,redisCacheUtil.cache(),
@@ -84,8 +99,8 @@ router.route("/create").post(
                 const note = new Note({ user: req.user._id, title, category, content });
                 const createdNote = await note.save();
                 createdNote.user = null;
+                await invalidateNoteLists(req.user._id);
                 res.status(201).json(createdNote);
-                await redisCacheUtil.remove(`cache:${req.user._id}:/api/notes`);
             } else {
                 res.status(400);
                 throw new Error("Please verify your account");
@@ -221,30 +236,29 @@ router.route("/:id").put(
     protect,
     asyncHandler(async (req, res) => {
         const { title, content, category, color, pinned, archived } = req.body;
-        const note = await Note.findById(req.params.id);
-        const noteHistory = await NoteHistory.findOne({ note: note.id });
-
-
+        const note = mongoose.Types.ObjectId.isValid(req.params.id) ? await Note.findById(req.params.id) : null;
 
         if (note) {
+            if (note.user.toString() !== req.user._id.toString()) {
+                res.status(401);
+                throw new Error("You cannot edit other notes");
+            }
             if (note.content === content && note.title === title && note.category == category) {
                 res.status(304);
                 throw new Error("No Changes in note");
-            } else if (note.content != content) {
+            } else if (content !== undefined && content !== null && note.content != content) {
+                // Only a real content change is a version. Pin / colour / archive
+                // send no content, and used to push the current text into history,
+                // pushing genuine older versions out of the three slots.
+                const noteHistory = await NoteHistory.findOne({ note: note.id });
                 if (noteHistory == null) {
-                    const newNotehistory = new NoteHistory({ note: note.id, h1: note.content, h2: "", h3: "" });
-                    const res =  newNotehistory.save();
-    
+                    await new NoteHistory({ note: note.id, h1: note.content, h2: "", h3: "" }).save();
                 } else {
                     noteHistory.h3 = noteHistory.h2;
                     noteHistory.h2 = noteHistory.h1;
                     noteHistory.h1 = note.content;
-                    const res =  noteHistory.save();
+                    await noteHistory.save();
                 }
-            }
-            if (note.user.toString() !== req.user._id.toString()) {
-                res.status(401);
-                throw new Error("You cannot edit other notes");
             }
             note.title = title || note.title;
             note.content = content || note.content;
@@ -262,7 +276,7 @@ router.route("/:id").put(
             }
 
             const updatedNote = await note.save();
-            await redisCacheUtil.remove(`cache:${req.user._id}:/api/notes`);
+            await invalidateNoteLists(req.user._id);
 
             updatedNote.user = null;
             res.json(updatedNote);
@@ -276,28 +290,36 @@ router.route("/:id").put(
 router.route("/:id").delete(
     protect,
     asyncHandler(async (req, res) => {
-        const note = await Note.findById(req.params.id);
-        const noteHistory = await NoteHistory.findOne({ note: req.params.id });
-        const noteAccess = await NoteAccess.find({ note: req.params.id });
-
-        noteAccess.forEach(element => {
-            element.remove();
-        });
-
+        const note = mongoose.Types.ObjectId.isValid(req.params.id) ? await Note.findById(req.params.id) : null;
+        if (!note) {
+            res.status(401);
+            throw new Error("Note not found");
+        }
+        // Ownership first. This used to delete the note's sharing records before
+        // checking, so anyone a note was shared with could strip its sharing.
         if (note.user.toString() !== req.user._id.toString()) {
             res.status(401);
             throw new Error("You cannot edit other notes");
         }
-        if (noteHistory) {
-            await noteHistory.remove();
+
+        await NoteAccess.deleteMany({ note: note._id });
+        await NoteHistory.deleteMany({ note: note._id });
+
+        // Reminders about this note: the owner's go with it; anyone else's (on a
+        // note that was shared with them) stay, just no longer linked.
+        const linked = await Remainder.find({ note: note._id }).select("_id user");
+        for (const reminder of linked) {
+            if (String(reminder.user) === String(req.user._id)) {
+                cancelReminder(reminder._id);
+                await Remainder.deleteOne({ _id: reminder._id });
+            } else {
+                await Remainder.updateOne({ _id: reminder._id }, { note: null });
+            }
         }
-        if (note) {
-            await note.remove();
-            res.json({ message: "Note removed" });
-        } else {
-            res.status(401);
-            throw new Error("Note not found");
-        }
+
+        await note.deleteOne();
+        await invalidateNoteLists(req.user._id);
+        res.json({ message: "Note removed" });
     })
 );
 
