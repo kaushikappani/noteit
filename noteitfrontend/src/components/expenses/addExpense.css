@@ -1,0 +1,242 @@
+/* Add-expense sheet. Rendered in a MUI portal outside .xp-page, so it carries its own variables.
+   Phones: a bottom sheet that stays above the on-screen keyboard. ≥576px: a centred dialog. */
+
+.xp-sheet {
+  --s-surface: #2a2a2e;
+  --s-field: rgba(255, 255, 255, 0.06);
+  --s-border: rgba(255, 255, 255, 0.12);
+  --s-text: rgba(255, 255, 255, 0.94);
+  --s-text-2: rgba(255, 255, 255, 0.62);
+  --s-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --s-bad: #f48c8c;
+  --s-good: #6fd472;
+
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--xp-kb, 0px);
+  max-height: var(--xp-vh, 92dvh);
+  display: flex;
+  flex-direction: column;
+  background: var(--s-surface);
+  color: var(--s-text);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  outline: none;
+  font-size: 15px;
+  animation: xp-sheet-in 0.18s ease-out;
+}
+
+@keyframes xp-sheet-in {
+  from { transform: translateY(24px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+
+.xp-sheet * { box-sizing: border-box; }
+.xp-sheet button, .xp-sheet input { font: inherit; color: inherit; }
+
+.xp-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.25);
+  margin: 8px auto 0;
+  flex: none;
+}
+
+.xp-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px 0 18px;
+  flex: none;
+}
+
+.xp-sheet-head h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.xp-sheet-close {
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  font-size: 1.6rem !important;
+  line-height: 1;
+  color: var(--s-text-2) !important;
+  cursor: pointer;
+}
+.xp-sheet-close:hover { background: var(--s-field); }
+
+.xp-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 4px 18px 8px;
+  flex: 1 1 auto;
+}
+
+.xp-sheet-amount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 2px solid var(--s-border);
+  padding: 6px 0 4px;
+  transition: border-color 0.15s;
+}
+.xp-sheet-amount:focus-within { border-color: #7a6ff0; }
+.xp-sheet-amount.invalid { border-color: var(--s-bad); }
+
+.xp-sheet-amount span {
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--s-text-2);
+}
+
+.xp-sheet-amount input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  font-size: 2.3rem !important;
+  font-weight: 700;
+  padding: 0;
+  letter-spacing: 0.5px;
+}
+.xp-sheet-amount input::placeholder { color: rgba(255, 255, 255, 0.25); }
+
+.xp-sheet-hint {
+  min-height: 1.3em;
+  margin: 4px 0 12px;
+  font-size: 0.82rem;
+  color: var(--s-text-2);
+}
+.xp-sheet-hint.bad { color: var(--s-bad); }
+
+.xp-sheet-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--s-text-2);
+  margin: 0 0 8px;
+}
+
+.xp-sheet fieldset { border: none; margin: 0 0 16px; padding: 0; min-width: 0; }
+
+.xp-sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.xp-sheet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--s-border);
+  background: var(--s-field);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.xp-sheet-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.xp-sheet-chip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.xp-sheet-chip.active {
+  background: var(--s-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.xp-sheet-chip:focus-within { box-shadow: 0 0 0 2px rgba(122, 111, 240, 0.7); }
+.xp-sheet-chips.invalid .xp-sheet-chip { border-color: var(--s-bad); }
+
+.xp-sheet-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--s-border);
+  background: var(--s-field);
+  outline: none;
+  font-size: 16px !important; /* ≥16px stops iOS zooming in on focus */
+}
+.xp-sheet-input:focus { border-color: #7a6ff0; }
+.xp-sheet-input.invalid { border-color: var(--s-bad); }
+.xp-sheet-input[type="date"] { color-scheme: dark; }
+
+.xp-sheet-date {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.xp-sheet-date .xp-sheet-input { flex: 1; min-width: 0; }
+
+.xp-sheet-error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(240, 122, 122, 0.12);
+  color: var(--s-bad);
+  font-size: 0.88rem;
+}
+
+.xp-sheet-saved {
+  margin: 0 0 12px;
+  font-size: 0.88rem;
+  color: var(--s-good);
+}
+
+.xp-sheet-foot {
+  display: flex;
+  gap: 10px;
+  padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--s-border);
+  background: var(--s-surface);
+  flex: none;
+}
+
+.xp-sheet-btn {
+  flex: 1;
+  min-height: 50px;
+  border-radius: 14px;
+  border: 1px solid var(--s-border);
+  background: var(--s-field);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.xp-sheet-btn.primary {
+  background: var(--s-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.xp-sheet-btn:disabled { opacity: 0.55; cursor: progress; }
+
+@media (min-width: 576px) {
+  .xp-sheet {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    top: 50%;
+    width: 460px;
+    max-height: 90vh;
+    transform: translate(-50%, -50%);
+    border-radius: 18px;
+    animation: none;
+  }
+  .xp-sheet-handle { display: none; }
+  .xp-sheet-head { padding-top: 12px; }
+}

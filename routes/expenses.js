@@ -83,13 +83,23 @@ router.route("/add").post(protect, async (req, res) => {
 
     const { cost, category, description, date } = req.body;
 
-    const expense = new Expenses({ user: req.user._id, cost, category, description, date });
+    // Without this, a cost or date Mongoose cannot cast rejected inside an
+    // un-awaited async handler and the request hung until the client gave up.
+    if (cost === undefined || cost === null || cost === "" || !Number.isFinite(Number(cost))) {
+        return res.status(400).json({ message: "cost must be a number" });
+    }
+    if (date !== undefined && date !== null && date !== "" && Number.isNaN(new Date(date).getTime())) {
+        return res.status(400).json({ message: "date is not a valid date" });
+    }
 
-    const saved = await expense.save();
-
-    saved.user = null;
-
-    res.status(201).json(saved);
+    try {
+        const expense = new Expenses({ user: req.user._id, cost: Number(cost), category, description, date });
+        const saved = await expense.save();
+        saved.user = null;
+        return res.status(201).json(saved);
+    } catch (e) {
+        return res.status(400).json({ message: e.message || "Could not save the expense" });
+    }
 
 })
 

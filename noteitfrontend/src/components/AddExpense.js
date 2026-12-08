@@ -1,215 +1,287 @@
-import React, { useEffect, useState } from 'react'
-import Box from "@mui/material/Box";
-import Modal from "@mui/material/Modal";
-import { Button, Form } from 'react-bootstrap';
+import React, { useEffect, useRef, useState } from 'react';
+import Modal from '@mui/material/Modal';
 import axios from 'axios';
 import Notification from './Notification';
+import { categoryColor, formatINR, KNOWN_CATEGORIES } from './expenses/expenseUtils';
+import './expenses/addExpense.css';
 
-// Today's date as YYYY-MM-DD in local time (toISOString() is UTC, which is "yesterday" before 05:30 IST).
-const localToday = () => {
+// YYYY-MM-DD in local time (toISOString() is UTC, which is "yesterday" before 05:30 IST).
+const localISODate = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const localToday = () => localISODate(new Date());
+const localYesterday = () => {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    d.setDate(d.getDate() - 1);
+    return localISODate(d);
 };
 
-const AddExpense = ({ fetchExpenses,children}) => {
-    const [open, setOpen] = useState(false);
-    const [expense, setExpense] = useState({
-        cost: "",
-        category: "",
-        description: "",
-        date:""
-    });
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState();
-    const [costInWords, setCostInWords] = useState("");
-    const [alert, setAlert] = useState({
-        open: false,
-        type: "success",
-        message: ""
-    })
-    const style = {
-        position: "absolute",
-        top: "40%",
-        left: "50%",
-        transform: "translate(-50%, -50%)",
-        width: "100%",  
-        maxWidth: "500px", 
-        maxHeight: "100vh", 
-        borderRadius: "0%",
-        zIndex: 100,
-        border: "0px",
-        backgroundColor: "#222",
-        padding : "20px"
-    };
+const LAST_CATEGORY_KEY = 'noteit.expenses.lastCategory';
+const MAX_AMOUNT = 1e9;
 
-    const handleOpen = () => setOpen(true);
-    const handleClose = async () => {
-        setOpen(false);
-    };
-    const submitHandler = async(e) => {
-        e.preventDefault();
-        setLoading(true);
-        try {
-            const config = {
-                withCredentials: true,
-                headers: {
-                    "Content-Type": "application/json",
-                },
-            };
-            
-            const { data } = await axios.post("/api/expenses/add", expense, config);
-            
-            setLoading(false);
-            setOpen(false);
-            setExpense({
-                cost: "",
-                category: "",
-                description: "",
-                date: localToday()
-            })
-            setAlert({
-                open: true,
-                type: "success",
-                message: "Expense - Added"
-            })
-            fetchExpenses();
-        } catch (e) {
-            console.log("failed");
-            setError(e.response ? e.response.data.message : e.message);
-            setLoading(false);
-        }
+const readLastCategory = () => {
+    try {
+        const c = window.localStorage.getItem(LAST_CATEGORY_KEY);
+        return KNOWN_CATEGORIES.includes(c) ? c : '';
+    } catch (_) {
+        return '';
     }
+};
 
-    const saveAndAddOther = async () => {
-        setLoading(true);
+/** Digits and one decimal point with at most two decimals; commas and spaces dropped. */
+const cleanAmount = (raw) => {
+    let s = String(raw).replace(/[^\d.]/g, '');
+    const dot = s.indexOf('.');
+    if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    return s.replace(/^0+(?=\d)/, '').slice(0, 13);
+};
 
-        try {
-            const config = {
-                withCredentials: true,
-                headers: {
-                    "Content-Type": "application/json",
-                },
-            };
-            //eslint-disable-next-line
-            const { data } = await axios.post("/api/expenses/add", expense, config);
+const validate = ({ amount, category, description, date }) => {
+    const errors = {};
+    const value = Number(amount);
+    if (!amount || !Number.isFinite(value) || value <= 0) errors.amount = 'Enter an amount';
+    else if (value > MAX_AMOUNT) errors.amount = 'That amount looks too large';
+    if (!category) errors.category = 'Pick a category';
+    if (!description.trim()) errors.description = 'Add a short description';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'Pick a date';
+    return errors;
+};
 
-            setLoading(false);
-            setExpense({
-                cost: "",
-                category: "",
-                description: "",
-                date: localToday()
-            })
-            fetchExpenses();
-        } catch (e) {
-            console.log("failed");
-            setError(e.response ? e.response.data.message : e.message);
-            setLoading(false);
-        }
-    }
-
+/**
+ * Keep a bottom sheet above the on-screen keyboard. Mobile browsers no longer
+ * shrink the layout viewport when the keyboard opens, so a `bottom: 0` sheet
+ * would hide its Save button under it; the visual viewport says how much is covered.
+ */
+const useKeyboardInset = (active) => {
+    const [vars, setVars] = useState({});
     useEffect(() => {
-        const today = localToday();
-        setExpense((prev) => ({ ...prev, date: today })); 
-    },[])
-  return (
-      <div>
-          <Notification alert={alert} setAlert={setAlert} />
+        const vv = window.visualViewport;
+        if (!active || !vv) return undefined;
+        const update = () => {
+            const covered = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+            setVars({ '--xp-kb': `${Math.round(covered)}px`, '--xp-vh': `${Math.round(vv.height * 0.94)}px` });
+        };
+        update();
+        vv.addEventListener('resize', update);
+        vv.addEventListener('scroll', update);
+        return () => {
+            vv.removeEventListener('resize', update);
+            vv.removeEventListener('scroll', update);
+        };
+    }, [active]);
+    return vars;
+};
 
-          <div onClick={handleOpen}>{children}</div>
-          <Modal
-              className="model"
-              open={open}
-              onClose={handleClose}
-              aria-labelledby="modal-modal-title"
-              aria-describedby="modal-modal-description"
- 
-          >
+const emptyForm = () => ({ amount: '', category: readLastCategory(), description: '', date: localToday() });
 
-              <Box style={style}>
-                  <Form onSubmit={submitHandler}>
-                      <Form.Group controlId="cost" className="mb-3">
-                          <Form.Label>Cost</Form.Label>
-                          <Form.Control
-                              type="number"
-                              value={expense.cost}
-                              placeholder="Enter the cost"
-                              onChange={(e) =>
-                                  setExpense((prev) => {
-                                      return { ...prev, cost: e.target.value };
-                                  })
-                              }
-                              required
-                          />
-                      </Form.Group>
-                      <p> {costInWords}</p>
-                      <Form.Group controlId="formCategory" className="mb-3">
-                          <Form.Label>Category</Form.Label>
-                          <Form.Control
-                              as="select"
-                              name="category"
-                              value={expense.category}
-                              onChange={(e) =>
-                                  setExpense((prev) => {
-                                      return { ...prev, category: e.target.value };
-                                  })
-                              }
-                              required
-                          >
-                              <option value="">Select Category</option>
-                              <option value="Needs">Needs</option>
-                              <option value="Wants">Wants</option>
-                              <option value="Investments">Investments</option>
-                              <option value="Food">Food</option>
-                              <option value="Others">Others</option>
-                          </Form.Control>
-                      </Form.Group>
+const AddExpense = ({ fetchExpenses, children }) => {
+    const [open, setOpen] = useState(false);
+    const [form, setForm] = useState(emptyForm);
+    const [touched, setTouched] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(null);
+    const [savedNote, setSavedNote] = useState(null);
+    const [alert, setAlert] = useState({ open: false, type: 'success', message: '' });
+    const amountRef = useRef(null);
+    const descriptionRef = useRef(null);
+    const keyboardVars = useKeyboardInset(open);
 
-                      <Form.Group controlId="description" className="mb-3">
-                          <Form.Label>Description</Form.Label>
-                          <Form.Control
-                              as="textarea"
-                              rows={3}
-                              value={expense.description}
-                              placeholder="Enter a description"
-                              onChange={(e) =>
-                                  setExpense((prev) => {
-                                      return { ...prev, description: e.target.value };
-                                  })
-                              }
-                              required
-                          />
-                      </Form.Group>
+    const errors = validate(form);
+    const showErrors = touched ? errors : {};
+    const today = localToday();
+    const yesterday = localYesterday();
 
-                      <Form.Group controlId="date" className="mb-3">
-                          <Form.Label>Date</Form.Label>
-                          <Form.Control
-                              type="date"
-                              value={expense.date}
-                              onChange={(e) =>
-                                  setExpense((prev) => ({
-                                      ...prev,
-                                      date: e.target.value,
-                                  }))
-                              }
-                              required
-                          />
-                      </Form.Group>
+    const set = (field) => (value) => setForm((f) => ({ ...f, [field]: value }));
 
-                      {/* Submit Button */}
-                      <Button disabled={loading} variant="primary" type="submit">
-                          Save
-                      </Button>
+    const focusAmount = () => setTimeout(() => amountRef.current && amountRef.current.focus(), 60);
 
-                      <Button onClick = {saveAndAddOther} variant="secondry" >
-                          Save & add another
-                      </Button>
-                  </Form>
-              </Box>
+    const handleOpen = () => {
+        setForm((f) => ({ ...emptyForm(), category: f.category || readLastCategory() }));
+        setTouched(false);
+        setError(null);
+        setSavedNote(null);
+        setOpen(true);
+        focusAmount();
+    };
 
-          </Modal>
-    </div>
-  )
-}
+    const handleClose = () => {
+        if (!saving) setOpen(false);
+    };
 
-export default AddExpense
+    const save = async (addAnother) => {
+        setTouched(true);
+        setError(null);
+        if (Object.keys(errors).length) {
+            if (errors.amount) amountRef.current && amountRef.current.focus();
+            else if (errors.description) descriptionRef.current && descriptionRef.current.focus();
+            return;
+        }
+
+        setSaving(true);
+        const payload = {
+            cost: Number(form.amount),
+            category: form.category,
+            description: form.description.trim(),
+            date: form.date,
+        };
+        try {
+            await axios.post('/api/expenses/add', payload, { withCredentials: true, headers: { 'Content-Type': 'application/json' } });
+            try {
+                window.localStorage.setItem(LAST_CATEGORY_KEY, payload.category);
+            } catch (_) {
+                // private mode — not remembering is fine
+            }
+            fetchExpenses();
+            setTouched(false);
+            if (addAnother) {
+                // Same category and date are the likely next entry; only the specifics reset.
+                setForm((f) => ({ ...f, amount: '', description: '' }));
+                setSavedNote(`Saved ${formatINR(payload.cost, true)} · ${payload.category} · ${payload.description}`);
+                focusAmount();
+            } else {
+                setOpen(false);
+                setForm(emptyForm());
+                setAlert({ open: true, type: 'success', message: `Added ${formatINR(payload.cost, true)} · ${payload.category}` });
+            }
+        } catch (e) {
+            setError((e.response && e.response.data && e.response.data.message) || e.message || 'Could not save. Try again.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const amountValue = Number(form.amount);
+    const amountHint = showErrors.amount
+        ? showErrors.amount
+        : form.amount && Number.isFinite(amountValue) && amountValue > 0
+            ? formatINR(amountValue, !Number.isInteger(amountValue))
+            : 'How much did you spend?';
+
+    return (
+        <div>
+            <Notification alert={alert} setAlert={setAlert} />
+
+            <div onClick={handleOpen}>{children}</div>
+
+            <Modal open={open} onClose={handleClose} disableAutoFocus aria-labelledby="xp-add-title">
+                <div className="xp-sheet" style={keyboardVars} role="dialog" aria-modal="true" aria-labelledby="xp-add-title" tabIndex={-1}>
+                    <div className="xp-sheet-handle" aria-hidden="true" />
+                    <div className="xp-sheet-head">
+                        <h2 id="xp-add-title">Add expense</h2>
+                        <button type="button" className="xp-sheet-close" onClick={handleClose} aria-label="Close">×</button>
+                    </div>
+
+                    <form
+                        id="xp-add-form"
+                        className="xp-sheet-body"
+                        noValidate
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            save(false);
+                        }}
+                    >
+                        <label className={`xp-sheet-amount ${showErrors.amount ? 'invalid' : ''}`}>
+                            <span aria-hidden="true">₹</span>
+                            <input
+                                ref={amountRef}
+                                type="text"
+                                inputMode="decimal"
+                                enterKeyHint="next"
+                                autoComplete="off"
+                                placeholder="0"
+                                aria-label="Amount in rupees"
+                                aria-invalid={!!showErrors.amount}
+                                value={form.amount}
+                                onChange={(e) => set('amount')(cleanAmount(e.target.value))}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        descriptionRef.current && descriptionRef.current.focus();
+                                    }
+                                }}
+                            />
+                        </label>
+                        <p className={`xp-sheet-hint ${showErrors.amount ? 'bad' : ''}`} aria-live="polite">{amountHint}</p>
+
+                        <fieldset>
+                            <legend className="xp-sheet-label">Category{showErrors.category ? ` — ${showErrors.category}` : ''}</legend>
+                            <div className={`xp-sheet-chips ${showErrors.category ? 'invalid' : ''}`} role="radiogroup">
+                                {KNOWN_CATEGORIES.map((c) => (
+                                    <label key={c} className={`xp-sheet-chip ${form.category === c ? 'active' : ''}`}>
+                                        <input
+                                            type="radio"
+                                            name="xp-category"
+                                            value={c}
+                                            checked={form.category === c}
+                                            onChange={() => set('category')(c)}
+                                        />
+                                        <i style={{ background: categoryColor(c) }} aria-hidden="true" />
+                                        {c}
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+
+                        <fieldset>
+                            <label className="xp-sheet-label" htmlFor="xp-add-description">
+                                What for?{showErrors.description ? ` — ${showErrors.description}` : ''}
+                            </label>
+                            <input
+                                id="xp-add-description"
+                                ref={descriptionRef}
+                                className={`xp-sheet-input ${showErrors.description ? 'invalid' : ''}`}
+                                type="text"
+                                enterKeyHint="done"
+                                autoCapitalize="sentences"
+                                maxLength={200}
+                                placeholder="e.g. Groceries, Uber, Rent"
+                                value={form.description}
+                                onChange={(e) => set('description')(e.target.value)}
+                            />
+                        </fieldset>
+
+                        <fieldset>
+                            <legend className="xp-sheet-label">Date</legend>
+                            <div className="xp-sheet-date">
+                                <button
+                                    type="button"
+                                    className={`xp-sheet-chip ${form.date === today ? 'active' : ''}`}
+                                    onClick={() => set('date')(today)}
+                                >
+                                    Today
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`xp-sheet-chip ${form.date === yesterday ? 'active' : ''}`}
+                                    onClick={() => set('date')(yesterday)}
+                                >
+                                    Yesterday
+                                </button>
+                                <input
+                                    className={`xp-sheet-input ${showErrors.date ? 'invalid' : ''}`}
+                                    type="date"
+                                    aria-label="Date"
+                                    value={form.date}
+                                    onChange={(e) => set('date')(e.target.value)}
+                                />
+                            </div>
+                        </fieldset>
+
+                        {error && <p className="xp-sheet-error" role="alert">{error}</p>}
+                        {savedNote && !error && <p className="xp-sheet-saved" aria-live="polite">✓ {savedNote}</p>}
+                    </form>
+
+                    <div className="xp-sheet-foot">
+                        <button type="button" className="xp-sheet-btn" disabled={saving} onClick={() => save(true)}>
+                            Save &amp; add another
+                        </button>
+                        <button type="submit" form="xp-add-form" className="xp-sheet-btn primary" disabled={saving}>
+                            {saving ? 'Saving…' : 'Save'}
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+        </div>
+    );
+};
+
+export default AddExpense;
