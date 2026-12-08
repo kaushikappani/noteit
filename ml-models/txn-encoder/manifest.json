@@ -1,5 +1,5 @@
 {
-  "version": "txn-encoder-electra_small_discriminator_uncased_en-20261208",
+  "version": "txn-encoder-electra-small-v0.5-synth-20261208",
   "onnxFile": "model.onnx",
   "vocabFile": "vocab.txt",
   "lowercase": true,

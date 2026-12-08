@@ -49,6 +49,9 @@ def parse_args(argv=None):
                     help="keep the preset's strip_accents=False instead of overriding it to True")
     ap.add_argument("--emails", default="data/emails.jsonl")
     ap.add_argument("--finee", default="data/finee_weak.jsonl")
+    ap.add_argument("--extra-train", default=None,
+                    help="more labelled emails (e.g. data/synth_emails.jsonl) used for TRAINING ONLY, "
+                         "never for val/test, so real-email evaluation stays honest")
     ap.add_argument("--out", default="artifacts")
     ap.add_argument("--mode", choices=("multitask", "separate"), default="multitask")
     ap.add_argument("--epochs", type=int, default=8)
@@ -200,6 +203,10 @@ def main(argv=None):
         emails, finee, seed=args.seed, unseen_domain_frac=args.unseen_domain_frac,
         val_frac=args.val_frac, test_frac=args.test_frac, finee_val_frac=args.finee_val_frac,
         test_domains=args.test_domains)
+    extra = data_lib.load_examples(args.extra_train, source="email") if args.extra_train else []
+    if extra:
+        splits["train"] = sorted(set(splits["train"]) | {e["id"] for e in extra})
+        splits["extra_train_file"] = args.extra_train
     print("splits:", {k: len(v) for k, v in splits.items() if isinstance(v, list)})
     print("unseen (held-out) sender domains:", splits["unseen_domains"])
     data_lib.write_json(os.path.join(args.out, "splits.json"), splits)
@@ -208,7 +215,7 @@ def main(argv=None):
     tok = md.load_tokenizer(args.backbone, strip_accents=not args.no_strip_accents)
     tok_info = md.tokenizer_settings(tok)
     ref = md.make_reference_tokenizer(tok)
-    by_id = data_lib.index_by_id(emails, finee)
+    by_id = data_lib.index_by_id(extra, emails, finee)  # a real email wins over a same-text extra
     used_ids = [i for k in ("train", "val", "test_seen", "test_unseen", "finee_train", "finee_val")
                 for i in splits[k]]
     texts = [by_id[i]["text"] for i in used_ids]
