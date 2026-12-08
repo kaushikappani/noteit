@@ -1,0 +1,133 @@
+/* Profile → "Where you're signed in". Scoped to .ss-card. */
+
+.ss-card {
+  margin: 28px 0 40px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  text-align: left;
+}
+
+.ss-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.ss-sub {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.6);
+  margin: 0 0 14px;
+}
+
+.ss-heading {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  margin: 18px 0 6px;
+}
+
+.ss-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ss-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.ss-row:first-child { border-top: none; }
+
+.ss-icon {
+  font-size: 1.5rem;
+  width: 32px;
+  text-align: center;
+  flex: none;
+}
+
+.ss-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ss-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.ss-meta {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.55);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.ss-badge,
+.ss-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.ss-badge { background: rgba(83, 197, 86, 0.18); color: #7fdc82; }
+.ss-tag { background: rgba(122, 111, 240, 0.2); color: #b7b0ff; }
+
+.ss-btn {
+  flex: none;
+  min-height: 44px;
+  min-width: 96px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.ss-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.ss-btn.danger { border-color: rgba(240, 122, 122, 0.45); color: #f6a3a3; }
+.ss-btn:disabled { opacity: 0.6; cursor: progress; }
+
+.ss-link {
+  margin-top: 10px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #f6a3a3;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ss-empty {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.55);
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.ss-empty code { color: #b7b0ff; }
+
+.ss-error {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(240, 122, 122, 0.12);
+  color: #f6a3a3;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 380px) {
+  .ss-row { flex-wrap: wrap; }
+  .ss-btn { width: 100%; margin-left: 44px; }
+}

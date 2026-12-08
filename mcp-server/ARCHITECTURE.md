@@ -186,6 +186,7 @@ spec feature, and neither side requires the other to implement it.
 | OAuth pending request / code | Redis `oauth_req:<id>` / `oauth_code:<sha256(code)>` | 10 / 5 minutes, single use |
 | OAuth refresh token | Redis `oauth_refresh:<sha256(token)>` | 365 days, rotated on use (60 s grace) |
 | Client metadata document cache | Redis `oauth_cimd:<sha256(url)>` | 1 hour |
+| MCP connection (one per signed-in AI app) | Redis hash `mcp_conn:<userId>` + last-used `mcp_conn_seen:<userId>` | until its refresh token / grant expires. Every grant and refresh token carries its `connId`; deleting the entry (Profile → Disconnect, `logout`, revocation) kills them all at their next check |
 | MCP session | MCP server process memory | 30 days idle, cap 500 |
 | Grant key (client copy) | `chrome.storage.local` — never `.sync` | until revoked |
 | Session id (client copy) | `chrome.storage.local` | 30 days |

@@ -5,6 +5,7 @@ import { useHistory } from 'react-router';
 import Header from '../components/Header'
 import Loading from '../components/Loading';
 import Mainscreen from '../components/Mainscreen';
+import SessionsCard from '../components/SessionsCard';
 import { CheckCircleFill,XCircleFill } from 'react-bootstrap-icons';
 import "./profile.css"
 
@@ -222,6 +223,8 @@ const Profile = () => {
                       Update
                     </Button>
                   </Form>
+
+                  <SessionsCard />
                 </Col>
               </Row>
             </div>

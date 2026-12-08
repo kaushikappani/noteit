@@ -12,6 +12,9 @@ const { upload } = require("../middleware/multer");
 const client = require("../middleware/redis");
 const { getOrCreateMcpToken } = require("../middleware/mcpToken");
 
+// Signed-in devices and connected AI apps, for the Profile page.
+router.use("/sessions", require("./sessions"));
+
 cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
     api_key: process.env.CLOUDINARY_API_KEY,

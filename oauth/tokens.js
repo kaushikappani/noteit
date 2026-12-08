@@ -17,6 +17,7 @@
  */
 const client = require("../middleware/redis");
 const { createRedisGrantStore } = require("../middleware/mcpGrants");
+const connections = require("../middleware/mcpConnections");
 const { getOrCreateMcpToken, remainingLifeMs } = require("../middleware/mcpToken");
 const { OAuthError, sha256hex, base64urlSha256, randomToken, safeEqualString } = require("./util");
 
@@ -127,13 +128,36 @@ async function redeemAuthorizationCode({ code, oauthClient, redirectUri, codeVer
         throw new OAuthError("invalid_target", "Unknown resource");
     }
 
-    return issueTokens({ clientId: oauthClient.client_id, userId: record.userId, scope: record.scope, resource: record.resource });
+    return issueTokens({
+        clientId: oauthClient.client_id,
+        userId: record.userId,
+        scope: record.scope,
+        resource: record.resource,
+        oauthClient,
+    });
 }
 
 // ─── Tokens ──────────────────────────────────────────────────────────────────
 
-async function issueTokens({ clientId, userId, scope, resource }) {
+/**
+ * Issue an access + refresh token pair. A new authorization (no `connId`)
+ * starts a connection the user can see and disconnect on the Profile page; a
+ * refresh continues the existing one.
+ */
+async function issueTokens({ clientId, userId, scope, resource, oauthClient, connId }) {
     const jwtToken = await getOrCreateMcpToken(userId);
+
+    if (!connId) {
+        connId = await connections.createConnection(userId, {
+            kind: "oauth",
+            clientId,
+            clientName: (oauthClient && oauthClient.client_name) || null,
+            clientUri: (oauthClient && oauthClient.client_uri) || null,
+            expiresAt: Date.now() + REFRESH_TTL_MS,
+        });
+    } else {
+        await connections.extendConnection(userId, connId, Date.now() + REFRESH_TTL_MS);
+    }
 
     const accessToken = `nk_${randomToken(32)}`;
     const refreshToken = `nr_${randomToken(32)}`;
@@ -146,12 +170,12 @@ async function issueTokens({ clientId, userId, scope, resource }) {
 
     await grants.save(
         accessHash,
-        { token: jwtToken, createdAt: Date.now(), userId: String(userId), clientId, refreshHash, oauth: true },
+        { token: jwtToken, createdAt: Date.now(), userId: String(userId), clientId, refreshHash, oauth: true, connId },
         accessTtl
     );
     await client.v4.set(
         REFRESH_PREFIX + refreshHash,
-        JSON.stringify({ clientId, userId: String(userId), scope, resource, accessHash, createdAt: Date.now() }),
+        JSON.stringify({ clientId, userId: String(userId), scope, resource, accessHash, connId, createdAt: Date.now() }),
         { PX: REFRESH_TTL_MS }
     );
 
@@ -178,13 +202,54 @@ async function refreshTokens({ refreshToken, oauthClient, resource, resourceMatc
         throw new OAuthError("invalid_target", "Unknown resource");
     }
 
+    // Disconnected from the Profile page → the whole family is dead.
+    let connId = record.connId;
+    if (connId) {
+        if (!(await connections.getConnection(record.userId, connId))) {
+            await client.v4.del(key);
+            throw new OAuthError("invalid_grant", "This app was disconnected from NoteIt. Connect it again.");
+        }
+    } else {
+        // Issued before connections existed: join the one its access token got
+        // when it was last used, or start one and give it to that access token
+        // too, so the pair never shows up as two connections.
+        const grantKey = isHashLike(record.accessHash) ? `mcp_grant:${record.accessHash}` : null;
+        const grant = grantKey ? await getJson(grantKey) : null;
+        if (grant && grant.connId) {
+            connId = grant.connId;
+        } else {
+            connId = await connections.createConnection(record.userId, {
+                kind: "oauth",
+                clientId: record.clientId,
+                clientName: oauthClient.client_name || null,
+                clientUri: oauthClient.client_uri || null,
+                expiresAt: Date.now() + REFRESH_TTL_MS,
+            });
+            if (grant) {
+                const ttl = await client.v4.pTTL(grantKey);
+                if (ttl > 0) await client.v4.set(grantKey, JSON.stringify({ ...grant, connId }), { PX: ttl });
+            }
+        }
+    }
+
     // Rotate (OAuth 2.1 §4.3.1 for public clients): the old token now only
     // survives the grace window.
     if (!record.rotatedAt) {
         await client.v4.set(key, JSON.stringify({ ...record, rotatedAt: Date.now() }), { PX: REFRESH_REUSE_GRACE_MS });
     }
 
-    return issueTokens({ clientId: record.clientId, userId: record.userId, scope: record.scope, resource: record.resource });
+    return issueTokens({
+        clientId: record.clientId,
+        userId: record.userId,
+        scope: record.scope,
+        resource: record.resource,
+        oauthClient,
+        connId,
+    });
+}
+
+function isHashLike(value) {
+    return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
 /** RFC 7009. Unknown tokens are not an error — the result is the same either way. */
@@ -197,6 +262,8 @@ async function revokeToken({ token, oauthClient }) {
         if (record && record.clientId === oauthClient.client_id) {
             await client.v4.del(REFRESH_PREFIX + hash);
             if (record.accessHash) await grants.delete(record.accessHash);
+            // The client giving up its refresh token is the client signing out.
+            if (record.connId) await connections.removeConnection(record.userId, record.connId);
         }
         return;
     }
