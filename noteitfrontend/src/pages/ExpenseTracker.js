@@ -1,348 +1,347 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header';
 import axios from 'axios';
-import { Container, Table, Form, Button } from 'react-bootstrap';
-import { Bar, Pie } from 'react-chartjs-2';
+import { Container } from 'react-bootstrap';
 import 'chart.js/auto';
-import './Expense.css'; // Import the CSS file
-import { PlusCircle, Trash } from 'react-bootstrap-icons';
+import './Expense.css';
+import '../components/expenses/expenses.css';
+import { PlusCircle } from 'react-bootstrap-icons';
 import AddExpense from '../components/AddExpense';
 import Notification from '../components/Notification';
 import ExpenseAnalysis from '../components/ExpenseAnalysis';
+import { MonthStrip, YearPager } from '../components/expenses/YearNavigator';
+import MonthSummaryCard from '../components/expenses/MonthSummaryCard';
+import CategoryBreakdown from '../components/expenses/CategoryBreakdown';
+import SpendCalendar from '../components/expenses/SpendCalendar';
+import TopExpenses from '../components/expenses/TopExpenses';
+import TransactionList from '../components/expenses/TransactionList';
+import YearComparison from '../components/expenses/YearComparison';
+import { RecurringPayments, WeekdayPattern, YearByYear } from '../components/expenses/YearInsights';
+import { Card, Segmented } from '../components/expenses/ui';
+import useBudgets from '../components/expenses/useBudgets';
+import {
+    categoryOf, categoryTotals, formatINR, INVESTMENTS, isInvestment, localTimezone, prepareYear, projectMonth, sumCost,
+} from '../components/expenses/expenseUtils';
+
+const TIMEZONE = localTimezone();
+const EMPTY_FILTERS = { query: '', category: '', day: null, scope: 'month' };
+
+const errorMessage = (e) => (e && e.response && e.response.data && e.response.data.message) || (e && e.message) || 'Something went wrong';
+
+const buttonStyle = {
+    borderRadius: "100%",
+    height: "60px",
+    width: "60px",
+    position: "fixed",
+    bottom: "20px",
+    right: "20px",
+    zIndex: "1000",
+};
 
 const ExpenseTracker = () => {
-    const [loading, setLoading] = useState(false);
+    const today = useMemo(() => new Date(), []);
+    const currentYear = today.getFullYear();
+
     const [user, setUser] = useState();
-    const [alert, setAlert] = useState({
-        open: false,
-        type: "",
-        message: ""
-    });
-    const [expenses, setExpenses] = useState([]);
-    const [filters, setFilters] = useState({});
-    const [collapsedMonths, setCollapsedMonths] = useState({});
+    const [alert, setAlert] = useState({ open: false, type: "success", message: "" });
+    const [year, setYear] = useState(currentYear);
+    const [month, setMonth] = useState(today.getMonth());
+    const [view, setView] = useState('month');
+    // The year currently on screen; while another year loads, it stays visible (dimmed).
+    const [data, setData] = useState({ year: null, expenses: [], summary: null, summaryError: null });
+    const [yearsIndex, setYearsIndex] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [loadError, setLoadError] = useState(null);
+    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [deletingId, setDeletingId] = useState(null);
     const [showAnalysis, setShowAnalysis] = useState(false);
+    const [budgets, saveBudgets] = useBudgets(user && (user._id || user.email));
 
-    const buttonStyle = {
-        borderRadius: "100%",
-        height: "60px",
-        width: "60px",
-        float: "right",
-        position: "fixed",
-        bottom: "20px",
-        right: "20px",
-        zIndex: "1000",
-    };
+    const cache = useRef({});
+    const latestRequest = useRef(0);
+    const transactionsRef = useRef(null);
 
-    const fetchUser = async () => {
-        setLoading(true);
-        try {
-            const config = { withCredentials: true };
-            const { data } = await axios.get("/api/users/info", config);
-            setUser(data);
-        } catch (e) {
-            setAlert({
-                open: true,
-                type: "warning",
-                message: e.response ? e.response.data.message : e.message,
-            });
-        } finally {
+    const loadYear = useCallback(async (targetYear, force = false) => {
+        const requestId = latestRequest.current + 1;
+        latestRequest.current = requestId;
+
+        if (!force && cache.current[targetYear]) {
+            setData(cache.current[targetYear]);
+            setLoadError(null);
             setLoading(false);
+            return;
         }
-    };
 
-    const fetchExpenses = async () => {
         setLoading(true);
-        try {
-            const config = { withCredentials: true };
-            const { data } = await axios.get("/api/expenses", config);
-            setExpenses(data);
-        } catch (e) {
-            setAlert({
-                open: true,
-                type: "warning",
-                message: e.response ? e.response.data.message : e.message,
-            });
-        } finally {
-            setLoading(false);
-        }
-    };
+        const config = { withCredentials: true, params: { year: targetYear, tz: TIMEZONE } };
+        const [expensesResult, summaryResult] = await Promise.allSettled([
+            axios.get("/api/expenses", config),
+            axios.get("/api/expenses/summary", config),
+        ]);
+        if (requestId !== latestRequest.current) return; // a newer year was requested meanwhile
 
-    const expRemove = async (id) => {
-        setLoading(true);
-        try {
-            const config = { withCredentials: true };
-            await axios.delete(`/api/expenses/remove/${id}`, config);
-            await fetchExpenses();
-            setAlert({
-                open: true,
-                type: "success",
-                message: "Removed!"
-            });
-        } catch (e) {
-            setAlert({
-                open: true,
-                type: "warning",
-                message: e.response ? e.response.data.message : e.message,
-            });
-        } finally {
-            setLoading(false);
+        setLoading(false);
+        if (expensesResult.status === 'rejected') {
+            setLoadError(errorMessage(expensesResult.reason));
+            setData({ year: targetYear, expenses: [], summary: null, summaryError: null });
+            return;
         }
-    };
+
+        const entry = {
+            year: targetYear,
+            expenses: Array.isArray(expensesResult.value.data) ? expensesResult.value.data : [],
+            summary: summaryResult.status === 'fulfilled' ? summaryResult.value.data : null,
+            summaryError: summaryResult.status === 'rejected' ? errorMessage(summaryResult.reason) : null,
+        };
+        if (entry.summary) {
+            cache.current[targetYear] = entry;
+            setYearsIndex(entry.summary.years || []);
+        }
+        setLoadError(null);
+        setData(entry);
+    }, []);
+
+    const refresh = useCallback(() => {
+        cache.current = {};
+        loadYear(year, true);
+    }, [loadYear, year]);
 
     useEffect(() => {
+        const fetchUser = async () => {
+            try {
+                const { data: info } = await axios.get("/api/users/info", { withCredentials: true });
+                setUser(info);
+            } catch (e) {
+                setAlert({ open: true, type: "warning", message: errorMessage(e) });
+            }
+        };
         fetchUser();
-        fetchExpenses();
     }, []);
 
     useEffect(() => {
-        if (expenses.length > 0) {
-            const groupedExpensesKeys = Object.keys(groupExpensesByMonth(expenses));
-            const initialCollapsedMonths = groupedExpensesKeys.slice(1).reduce((acc, key) => {
-                acc[key] = true;
-                return acc;
-            }, {});
-            setCollapsedMonths(initialCollapsedMonths);
+        loadYear(year);
+    }, [year, loadYear]);
+
+    // ─── Navigation ───
+    const changeYear = (nextYear) => {
+        setYear(nextYear);
+        if (nextYear === currentYear && month > today.getMonth()) setMonth(today.getMonth());
+        setFilters((f) => ({ ...f, day: null }));
+    };
+
+    const selectMonth = (index) => {
+        setMonth(index);
+        setView('month');
+        setFilters((f) => ({ ...f, day: null }));
+    };
+
+    const goToToday = () => {
+        setYear(currentYear);
+        setMonth(today.getMonth());
+        setView('month');
+        setFilters((f) => ({ ...f, day: null }));
+    };
+
+    const scrollToTransactions = () => {
+        if (transactionsRef.current && transactionsRef.current.scrollIntoView) {
+            transactionsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
-    }, [expenses]);
-
-    const groupExpensesByMonth = (expenses) => {
-        return expenses.reduce((acc, expense) => {
-            const month = new Date(expense.date).toLocaleString('default', { month: 'long', year: 'numeric' });
-            if (!acc[month]) {
-                acc[month] = { total: 0, byCategory: {}, expenses: [] };
-            }
-            acc[month].total += expense.cost;
-            acc[month].expenses.push(expense);
-
-            if (!acc[month].byCategory[expense.category]) {
-                acc[month].byCategory[expense.category] = 0;
-            }
-            acc[month].byCategory[expense.category] += expense.cost;
-
-            return acc;
-        }, {});
     };
 
-    const groupExpensesByYear = (expenses) => {
-        return expenses.reduce((acc, expense) => {
-            const year = new Date(expense.date).getFullYear();
-
-            if (!acc[year]) {
-                acc[year] = { total: 0, byCategory: {}, expenses: [] };
-            }
-
-            acc[year].total += expense.cost;
-            acc[year].expenses.push(expense);
-
-            if (!acc[year].byCategory[expense.category]) {
-                acc[year].byCategory[expense.category] = 0;
-            }
-            acc[year].byCategory[expense.category] += expense.cost;
-            return acc;
-        }, {});
+    const selectDay = (day) => {
+        setFilters((f) => ({ ...f, day }));
+        if (day) scrollToTransactions();
     };
 
-
-    const groupedExpenses = groupExpensesByMonth(expenses);
-
-    const groupedYearExpences = groupExpensesByYear(expenses);
-
-    const categoryColors = {
-        "Investments": "#4CAF50", // Green
-        "Food": "#2196F3", // Blue
-        "Needs": "#FFC107", // Amber
-        "Wants": "#FF5722", // Deep Orange
-        "Others": "#9C27B0", // Purple
+    const selectCategory = (category) => {
+        setFilters((f) => ({ ...f, category, day: null }));
+        scrollToTransactions();
     };
 
-    const generatePieChartData = (categories) => {
-        const labels = Object.keys(categories);
-        const data = Object.values(categories);
-
-        return {
-            labels,
-            datasets: [
-                {
-                    label: 'Expenses by Category',
-                    data,
-                    backgroundColor: labels.map(label => categoryColors[label] || '#CCCCCC'),
-                    hoverBackgroundColor: labels.map(label => categoryColors[label] || '#CCCCCC'),
-                },
-            ],
-        };
-    };
-
-    const generateBarChartData = (groupedExpenses) => {
-        const months = Object.keys(groupedExpenses).reverse();
-        const categories = [...new Set(expenses.map(expense => expense.category))];
-
-        const dataset = categories.map(category => {
-            return {
-                label: category,
-                data: months.map(month => groupedExpenses[month].byCategory[category] || 0),
-                backgroundColor: categoryColors[category] || '#CCCCCC',
-            };
-        });
-
-        return {
-            labels: months,
-            datasets: dataset,
-        };
-    };
-
-    const generateBarChartDataYearly = (groupedExpenses) => {
-        const years = Object.keys(groupedExpenses);
-        const categories = [...new Set(expenses.map(expense => expense.category))];
-
-        const dataset = categories.map(category => {
-            return {
-                label: category,
-                data: years.map(year => groupedExpenses[year].byCategory[category] || 0),
-                backgroundColor: categoryColors[category] || '#CCCCCC',
-            };
-        });
-
-        return {
-            labels: years,
-            datasets: dataset,
-        };
-    };
-
-
-
-    const getRowClass = (category) => {
-        const color = categoryColors[category] || '#CCCCCC';
-        return { backgroundColor: `${color}3F` }; // Add opacity
-    };
-
-    const handleFilterChange = (month, value) => {
-        setFilters({
-            ...filters,
-            [month]: value,
-        });
-    };
-
-    const toggleCollapse = (month) => {
-        setCollapsedMonths((prev) => ({
-            ...prev,
-            [month]: !prev[month],
-        }));
-    };
-
-    const filterExpenses = (month, expenses) => {
-        const category = filters[month];
-        if (!category) {
-            const total = expenses.reduce((sum, expense) => sum + expense.cost, 0);
-            return { filteredExpenses: expenses, total };
+    const removeExpense = async (expense) => {
+        if (!window.confirm(`Delete "${expense.description || 'this expense'}" (${formatINR(expense.cost, true)})?`)) return;
+        setDeletingId(expense._id);
+        try {
+            await axios.delete(`/api/expenses/remove/${expense._id}`, { withCredentials: true });
+            setAlert({ open: true, type: "success", message: "Removed!" });
+            refresh();
+        } catch (e) {
+            setAlert({ open: true, type: "warning", message: errorMessage(e) });
+        } finally {
+            setDeletingId(null);
         }
-        const filteredExpenses = expenses.filter(expense => expense.category === category);
-        const total = filteredExpenses.reduce((sum, expense) => sum + expense.cost, 0);
-        return { filteredExpenses, total };
     };
+
+    // ─── Derived data for the year on screen ───
+    const shownYear = data.year;
+    const summary = data.summary;
+    const prepared = useMemo(
+        () => (data.year === null ? null : prepareYear(data.expenses, data.year)),
+        [data]
+    );
+
+    const dataYears = (yearsIndex || []).map((y) => y.year);
+    const minYear = yearsIndex ? Math.min(currentYear, ...(dataYears.length ? dataYears : [currentYear])) : 1970;
+    const maxYear = Math.max(currentYear, ...dataYears);
+
+    const yearSpent = prepared && shownYear === year ? prepared.months.reduce((s, m) => s + m.spent, 0) : 0;
+    const yearInvested = prepared && shownYear === year ? prepared.months.reduce((s, m) => s + m.invested, 0) : 0;
+
+    const monthItems = useMemo(() => (prepared ? prepared.months[month].items : []), [prepared, month]);
+    const previousMonth = useMemo(() => {
+        if (!prepared) return { spent: null, byCategory: null };
+        if (month > 0) {
+            const prev = prepared.months[month - 1];
+            const byCategory = {};
+            categoryTotals(prev.items).forEach((c) => { byCategory[c.category] = c.total; });
+            return { spent: prev.spent, byCategory };
+        }
+        // January compares with December of the previous year, which only the summary has.
+        if (summary && summary.previous) {
+            const december = summary.previous.months[11];
+            return { spent: december.spent, byCategory: december.byCategory };
+        }
+        return { spent: null, byCategory: null };
+    }, [prepared, month, summary]);
+
+    const lastYearSameMonth = summary && summary.previous ? summary.previous.months[month].spent : null;
+
+    const budget = useMemo(() => {
+        if (!prepared) return null;
+        const limit = Object.entries(budgets)
+            .filter(([c]) => c !== INVESTMENTS)
+            .reduce((s, [, v]) => s + v, 0);
+        if (!limit) return null;
+        const budgeted = monthItems.filter((e) => !isInvestment(e) && budgets[categoryOf(e)]);
+        return {
+            limit,
+            used: sumCost(budgeted),
+            projected: projectMonth(budgeted, shownYear, month, today).projected,
+        };
+    }, [budgets, monthItems, prepared, shownYear, month, today]);
+
+    const isCurrentYearShown = shownYear === currentYear;
+    const recurringAsOf = isCurrentYearShown ? today : new Date(shownYear, 11, 31);
+    const atToday = year === currentYear && month === today.getMonth() && view === 'month';
 
     return (
-        <div className="expense-tracker">
+        <div className="expense-tracker xp-page">
             <Notification alert={alert} setAlert={setAlert} />
 
             <Container style={{ padding: "0px" }}>
-                <Header page="expense" user={user} loading={loading} fetchNotes={fetchExpenses} />
+                <Header page="expense" user={user} loading={loading} fetchNotes={refresh} />
 
-                {Object.keys(groupedExpenses).map(month => (
-                    <div key={month} className="expense-month">
-                        <h3>
-                            {month}
+                <div className="xp-wrap">
+                    <YearPager
+                        year={year}
+                        minYear={minYear}
+                        maxYear={maxYear}
+                        spent={yearSpent}
+                        invested={yearInvested}
+                        onChange={changeYear}
+                        onToday={goToToday}
+                        isToday={atToday}
+                        loading={loading}
+                    />
 
-                        </h3>
-                        <p>
-                            <strong>Total Expenses: ₹</strong> {groupedExpenses[month].total} , <strong>Spends: ₹</strong> {groupedExpenses[month].total - groupedExpenses[month].byCategory.Investments}
-                        </p>
-
-
-                        <div className="expense-content">
-                            <div className="pie-chart-container">
-                                <Pie data={generatePieChartData(groupedExpenses[month].byCategory)} options={{ responsive: true }} />
-                            </div>
-                            <div className="table-container">
-                                <h3>All Expenses</h3>
-                                <Button
-                                    variant="link"
-                                    onClick={() => toggleCollapse(month)}
-                                    aria-controls={`expenses-table-${month}`}
-                                    aria-expanded={!collapsedMonths[month]}
-                                    className="ml-2"
-                                >
-                                    {collapsedMonths[month] ? "Expand" : "Collapse"}
-                                </Button>
-
-                                <Table striped bordered hover responsive>
-                                    <thead>
-                                        <tr>
-                                            <th>Description</th>
-                                            <th>
-                                                <Form.Group controlId={`categoryFilter-${month}`} className="dark-theme">
-                                                    <Form.Control
-                                                        as="select"
-                                                        value={filters[month] || ""}
-                                                        onChange={(e) => handleFilterChange(month, e.target.value)}
-                                                    >
-                                                        <option value="">All Categories</option>
-                                                        {Object.keys(categoryColors).map(category => (
-                                                            <option key={category} value={category}>{category}</option>
-                                                        ))}
-                                                    </Form.Control>
-                                                </Form.Group>
-                                            </th>
-                                            <th>Cost</th>
-                                            <th>Date</th>
-                                            <th>Actions</th>
-                                        </tr>
-                                    </thead>
-                                    {!collapsedMonths[month] && (
-                                        <tbody>
-
-                                            {filterExpenses(month, groupedExpenses[month].expenses).filteredExpenses.reverse().map(expense => (
-                                                <tr key={expense._id} style={getRowClass(expense.category)}>
-                                                    <td>{expense.description}</td>
-                                                    <td>{expense.category}</td>
-                                                    <td>₹{expense.cost}</td>
-                                                    <td>{new Date(expense.date).toLocaleDateString()}</td>
-                                                    <td>
-                                                        <button onClick={() => expRemove(expense._id)} className="btn btn-danger btn-sm">
-                                                            <Trash />
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    )}
-                                    <tfoot>
-                                        <tr>
-                                            <td colSpan="2"><strong>Total</strong></td>
-                                            <td><strong>₹ {filterExpenses(month, groupedExpenses[month].expenses).total}</strong></td>
-                                            <td></td>
-                                            <td></td>
-                                        </tr>
-                                    </tfoot>
-                                </Table>
-
-                            </div>
-                        </div>
-
+                    <div className="xp-viewbar">
+                        <Segmented
+                            label="View"
+                            value={view}
+                            onChange={setView}
+                            options={[{ value: 'month', label: 'Month' }, { value: 'year', label: 'Year' }]}
+                        />
                     </div>
-                ))}
 
-                <div className="bar-chart-container">
-                    <h3>Monthly Expenses by Category</h3>
-                    <Bar data={generateBarChartData(groupedExpenses)} options={{ responsive: true }} />
+                    {prepared && (
+                        <MonthStrip
+                            year={shownYear}
+                            month={view === 'month' ? month : -1}
+                            months={prepared.months}
+                            today={today}
+                            onSelect={selectMonth}
+                        />
+                    )}
+
+                    {loadError && (
+                        <div className="xp-error" role="alert">
+                            Couldn't load {year}: {loadError}
+                            <button type="button" className="xp-chip" onClick={refresh}>Retry</button>
+                        </div>
+                    )}
+
+                    {!prepared ? (
+                        <Card><p className="xp-empty">Loading your expenses…</p></Card>
+                    ) : (
+                        <div className={`xp-content ${loading ? 'xp-stale' : ''}`} aria-busy={loading}>
+                            {view === 'month' ? (
+                                <>
+                                    <MonthSummaryCard
+                                        year={shownYear}
+                                        month={month}
+                                        items={monthItems}
+                                        today={today}
+                                        prevMonthSpent={previousMonth.spent}
+                                        lastYearSpent={lastYearSameMonth}
+                                        budget={budget}
+                                    />
+                                    <div className="xp-grid">
+                                        <CategoryBreakdown
+                                            month={month}
+                                            items={monthItems}
+                                            prevByCategory={previousMonth.byCategory}
+                                            budgets={budgets}
+                                            onSaveBudgets={saveBudgets}
+                                            onSelectCategory={selectCategory}
+                                        />
+                                        <SpendCalendar
+                                            year={shownYear}
+                                            month={month}
+                                            items={monthItems}
+                                            today={today}
+                                            selectedDay={filters.day}
+                                            onSelectDay={selectDay}
+                                        />
+                                    </div>
+                                    <TopExpenses items={monthItems} />
+                                    <div ref={transactionsRef} className="xp-anchor">
+                                        <TransactionList
+                                            year={shownYear}
+                                            month={month}
+                                            monthItems={monthItems}
+                                            yearItems={prepared.items}
+                                            filters={filters}
+                                            onFiltersChange={setFilters}
+                                            onDelete={removeExpense}
+                                            deletingId={deletingId}
+                                        />
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    {summary ? (
+                                        <YearComparison summary={summary} today={today} onSelectMonth={selectMonth} />
+                                    ) : (
+                                        <Card title="Year comparison">
+                                            <p className="xp-empty">
+                                                Couldn't load the comparison{data.summaryError ? `: ${data.summaryError}` : ''}.{' '}
+                                                <button type="button" className="xp-chip" onClick={refresh}>Retry</button>
+                                            </p>
+                                        </Card>
+                                    )}
+                                    <div className="xp-grid">
+                                        <RecurringPayments items={prepared.items} asOf={recurringAsOf} isCurrentYear={isCurrentYearShown} />
+                                        <WeekdayPattern items={prepared.items} year={shownYear} today={today} />
+                                    </div>
+                                    <TopExpenses items={prepared.items} title={`Biggest spends of ${shownYear}`} />
+                                    {summary && (
+                                        <YearByYear years={summary.years} year={shownYear} currentYear={currentYear} onSelectYear={changeYear} />
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
                 </div>
-
-                <div className="bar-chart-container">
-                    <h3>Yearly Expenses by Category</h3>
-                    <Bar data={generateBarChartDataYearly(groupedYearExpences)} options={{ responsive: true }} />
-                </div>
-
-
 
                 <button
                     className="analysis-trigger-btn"
@@ -352,11 +351,11 @@ const ExpenseTracker = () => {
                     📊
                 </button>
 
-                <button style={buttonStyle} className="btn btn-success">
-                    <AddExpense fetchExpenses={fetchExpenses}>
-                        <PlusCircle />
-                    </AddExpense>
-                </button>
+                <AddExpense fetchExpenses={refresh}>
+                    <button type="button" style={buttonStyle} className="btn btn-success" aria-label="Add expense" title="Add expense">
+                        <PlusCircle size={22} />
+                    </button>
+                </AddExpense>
             </Container>
 
             <ExpenseAnalysis

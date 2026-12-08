@@ -5,6 +5,11 @@ import { Button, Form } from 'react-bootstrap';
 import axios from 'axios';
 import Notification from './Notification';
 
+// Today's date as YYYY-MM-DD in local time (toISOString() is UTC, which is "yesterday" before 05:30 IST).
+const localToday = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 const AddExpense = ({ fetchExpenses,children}) => {
     const [open, setOpen] = useState(false);
@@ -19,7 +24,7 @@ const AddExpense = ({ fetchExpenses,children}) => {
     const [costInWords, setCostInWords] = useState("");
     const [alert, setAlert] = useState({
         open: false,
-        type: "",
+        type: "success",
         message: ""
     })
     const style = {
@@ -60,7 +65,7 @@ const AddExpense = ({ fetchExpenses,children}) => {
                 cost: "",
                 category: "",
                 description: "",
-                date: new Date().toISOString().split("T")[0]
+                date: localToday()
             })
             setAlert({
                 open: true,
@@ -93,7 +98,7 @@ const AddExpense = ({ fetchExpenses,children}) => {
                 cost: "",
                 category: "",
                 description: "",
-                date: new Date().toISOString().split("T")[0]
+                date: localToday()
             })
             fetchExpenses();
         } catch (e) {
@@ -104,7 +109,7 @@ const AddExpense = ({ fetchExpenses,children}) => {
     }
 
     useEffect(() => {
-        const today = new Date().toISOString().split("T")[0];
+        const today = localToday();
         setExpense((prev) => ({ ...prev, date: today })); 
     },[])
   return (

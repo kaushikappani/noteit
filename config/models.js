@@ -158,6 +158,7 @@ const expensesModel = mongoose.Schema({
   timestamps: true,
 })
 
+expensesModel.index({ user: 1, date: -1 });
 
 const Expenses = mongoose.model("Expenses", expensesModel);
 
