@@ -28,6 +28,25 @@ function argmax(arr) {
  * @returns {Array<{ type, start, end, tokenStart, tokenEnd, confidence }>}
  */
 function decodeEntities({ offsets, tokenProbs, labels }) {
+    const tags = offsets.map((off, i) => {
+        if (!off || !tokenProbs[i]) return null;
+        const k = argmax(tokenProbs[i]);
+        return { label: labels[k] || "O", p: tokenProbs[i][k] };
+    });
+
+    // Repair a one-token hole inside a single word: "78" B-AMOUNT, "." other, "40" I-AMOUNT
+    // → the model says "40" continues the amount, and nothing separates the three pieces in
+    // the text, so "." belongs to it too. Only bridges what the model itself tagged.
+    for (let i = 1; i + 1 < tags.length; i += 1) {
+        const [before, gap, after] = [tags[i - 1], tags[i], tags[i + 1]];
+        if (!before || !gap || !after || !after.label.startsWith("I-")) continue;
+        const type = after.label.slice(2);
+        if (before.label.slice(2) !== type || gap.label.slice(2) === type) continue;
+        if (offsets[i - 1][1] !== offsets[i][0] || offsets[i][1] !== offsets[i + 1][0]) continue;
+        const k = labels.indexOf(`I-${type}`);
+        tags[i] = { label: `I-${type}`, p: tokenProbs[i][k] };
+    }
+
     const spans = [];
     let cur = null;
     const close = () => {
@@ -41,13 +60,11 @@ function decodeEntities({ offsets, tokenProbs, labels }) {
     };
     for (let i = 0; i < offsets.length; i += 1) {
         const off = offsets[i];
-        if (!off || !tokenProbs[i]) {
+        if (!tags[i]) {
             close();
             continue;
         }
-        const k = argmax(tokenProbs[i]);
-        const label = labels[k] || "O";
-        const p = tokenProbs[i][k];
+        const { label, p } = tags[i];
         if (label === "O") {
             close();
             continue;

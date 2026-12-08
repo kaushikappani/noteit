@@ -1,0 +1,88 @@
+{
+  "version": "txn-encoder-electra_small_discriminator_uncased_en-20261208",
+  "onnxFile": "model.onnx",
+  "vocabFile": "vocab.txt",
+  "lowercase": true,
+  "stripAccents": true,
+  "maxLength": 384,
+  "dynamicLength": true,
+  "specialTokens": {
+    "cls": "[CLS]",
+    "sep": "[SEP]",
+    "pad": "[PAD]",
+    "unk": "[UNK]"
+  },
+  "inputs": {
+    "tokenIds": "token_ids",
+    "segmentIds": "segment_ids",
+    "paddingMask": "padding_mask"
+  },
+  "inputDtypes": {
+    "tokenIds": "int32",
+    "segmentIds": "int32",
+    "paddingMask": "int32"
+  },
+  "outputs": {
+    "entityLogits": "entity_logits",
+    "typeLogits": "type_logits",
+    "categoryLogits": "category_logits",
+    "hidden": "hidden"
+  },
+  "entityLabels": [
+    "O",
+    "B-TRANSACTION_AMOUNT",
+    "I-TRANSACTION_AMOUNT",
+    "B-AVAILABLE_BALANCE",
+    "I-AVAILABLE_BALANCE",
+    "B-AVAILABLE_CREDIT_LIMIT",
+    "I-AVAILABLE_CREDIT_LIMIT",
+    "B-TOTAL_CREDIT_LIMIT",
+    "I-TOTAL_CREDIT_LIMIT",
+    "B-MERCHANT",
+    "I-MERCHANT",
+    "B-TRANSACTION_DATE",
+    "I-TRANSACTION_DATE",
+    "B-PAYMENT_METHOD",
+    "I-PAYMENT_METHOD",
+    "B-PAYMENT_CHANNEL",
+    "I-PAYMENT_CHANNEL",
+    "B-BANK_NAME",
+    "I-BANK_NAME",
+    "B-CARD_IDENTIFIER",
+    "I-CARD_IDENTIFIER",
+    "B-TRANSACTION_REFERENCE",
+    "I-TRANSACTION_REFERENCE"
+  ],
+  "typeLabels": [
+    "EXPENSE",
+    "INCOME",
+    "REFUND",
+    "REVERSAL",
+    "FAILED_TRANSACTION",
+    "PENDING_TRANSACTION",
+    "INVESTMENT",
+    "BILL_PAYMENT",
+    "STATEMENT",
+    "NON_FINANCIAL",
+    "MERCHANT_RECEIPT"
+  ],
+  "categoryLabels": [
+    "Needs",
+    "Wants",
+    "Food",
+    "Investments",
+    "Others"
+  ],
+  "temperature": {
+    "entity": 1.0,
+    "type": 1.0,
+    "category": 1.0
+  },
+  "thresholds": {
+    "typeFloor": 0.5,
+    "extractionFloor": 0.4,
+    "review": 0.8,
+    "knnSimilarity": 0.9
+  },
+  "metrics": {}
+}
