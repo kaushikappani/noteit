@@ -17,6 +17,9 @@ const NotesV2Detailed = (props) => {
             ["table", "link"],
         ],
         fontSize: [12, 13, 14, 16, 18, 20],
+        // SunEditor's own sticky toolbar pins at top:0, under the fixed navbar; on phones
+        // NotesV2.css makes it stick below the navbar with CSS instead.
+        stickyToolbar: -1,
         colorList: [
             [
                 "#828282", "#FF5400", "#676464", "#F1F2F4",
@@ -81,6 +84,33 @@ const NotesV2Detailed = (props) => {
         fetchData("h0");
     }, [props.id]);
 
+    const aiSummaryButton = (
+        <Button
+            variant="contained"
+            size="small"
+            onClick={() => generateAiSummary()}
+            sx={{
+                borderRadius: '999px',
+                background: 'linear-gradient(90deg, #00c6ff 0%, #0072ff 100%)',
+                color: '#fff',
+                fontWeight: 'bold',
+                textTransform: 'none',
+                fontSize: '0.8rem',
+                padding: '6px 16px',
+                boxShadow: '0 0 8px rgba(0, 114, 255, 0.6)',
+                transition: 'all 0.3s ease-in-out',
+                flexShrink: 0,
+                ...(props.compact && { minHeight: 44, fontSize: '0.9rem' }),
+                '&:hover': {
+                    background: 'linear-gradient(90deg, #0072ff 0%, #00c6ff 100%)',
+                    boxShadow: '0 0 12px rgba(0, 114, 255, 0.9)',
+                },
+            }}
+        >
+            AI Summary
+        </Button>
+    );
+
     return (
         <>
 
@@ -91,10 +121,26 @@ const NotesV2Detailed = (props) => {
                 
                 <Notification alert={alert} setAlert={setAlert} />
 
+                {props.compact && (
+                    <div className="notesv2-detail-top">
+                        <Button
+                            className="notesv2-back-btn"
+                            variant="text"
+                            onClick={props.onBack}
+                            aria-label="Back to notes"
+                            sx={{ color: '#e8eaed', textTransform: 'none' }}
+                        >
+                            <span aria-hidden="true">←</span> Notes
+                        </Button>
+                        {aiSummaryButton}
+                    </div>
+                )}
+
                 <Form.Group controlId="noteTitle" className="mb-3">
                     <div className="d-flex align-items-center gap-2">
                         <Form.Control
                             type="text"
+                            className="notesv2-title"
                             placeholder="Title"
                             value={selectedNote?.title || ""}
                             onChange={(e) => {
@@ -106,41 +152,22 @@ const NotesV2Detailed = (props) => {
                                 color: "#e8eaed",
                                 borderColor: "#c7dee5",
                                 flex: 1,
+                                minWidth: 0,
                             }}
                         />
-                        <Button
-                            variant="contained"
-                            size="small"
-                            onClick={() => generateAiSummary()}
-                            sx={{
-                                borderRadius: '999px',
-                                background: 'linear-gradient(90deg, #00c6ff 0%, #0072ff 100%)',
-                                color: '#fff',
-                                fontWeight: 'bold',
-                                textTransform: 'none',
-                                fontSize: '0.8rem',
-                                padding: '6px 16px',
-                                boxShadow: '0 0 8px rgba(0, 114, 255, 0.6)',
-                                transition: 'all 0.3s ease-in-out',
-                                '&:hover': {
-                                    background: 'linear-gradient(90deg, #0072ff 0%, #00c6ff 100%)',
-                                    boxShadow: '0 0 12px rgba(0, 114, 255, 0.9)',
-                                },
-                            }}
-                        >
-                            AI Summary
-                        </Button>
+                        {!props.compact && aiSummaryButton}
                     </div>
                 </Form.Group>
 
                 <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <GeminiLogo aiLoading={aiLoading} />
                     {/* other content */}
-                <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+                {/* Phones: the editor grows with the note and the page scrolls (see NotesV2.css). */}
+                <div className="notesv2-editor" style={{ flex: 1, overflowY: props.compact ? "visible" : "auto", minHeight: 0 }}>
                     <SunEditor
                         disable={false}
                         hideToolbar={false}
-                        height="100%"
+                        height={props.compact ? "auto" : "100%"}
                         setContents={selectedNote?.content || ""}
                         ref={props.editorRef}
                         onChange={(content) => {

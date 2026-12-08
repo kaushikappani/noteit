@@ -8,6 +8,11 @@ import { Button } from "react-bootstrap";
 import NotesV2LeftCard from "../components/NotesV2LeftCard";
 import NotesV2Detailed from "../components/NotesV2Detailed";
 import ChatPage from "./NoteItChat";
+import "./NotesV2.css";
+
+// On phones the open note gets its own history entry, so the system/browser back
+// button returns to the list instead of leaving the page.
+const NOTE_HASH = "#note";
 
 const NotesV2 = () => {
     const history = useHistory();
@@ -21,10 +26,58 @@ const NotesV2 = () => {
     const [filteredNoteIds, setFilteredNoteIds] = useState(null); // null = show all
 
     const theme = useTheme();
-    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-    const showEditorOnly = isMobile && selectedNote !== null;
+    // Below md (900px) the two panes would only stack, so show the list OR the open note.
+    const isCompact = useMediaQuery(theme.breakpoints.down("md"), { noSsr: true });
+    // Touch screens can't hover, so card actions are shown inline there.
+    const noHover = useMediaQuery("(hover: none)", { noSsr: true });
+    const [mobileView, setMobileView] = useState("list"); // "list" | "note" (compact only)
+    const showList = !isCompact || mobileView === "list";
+    const showDetail = !isCompact || mobileView === "note";
+    const listScrollY = useRef(0);
+    const [navHeight, setNavHeight] = useState(0);
 
     const editorRef = useRef();
+
+    const openDetail = () => {
+        if (!isCompact) return;
+        listScrollY.current = window.scrollY;
+        setMobileView("note");
+        if (history.location.hash !== NOTE_HASH) {
+            history.push({ pathname: history.location.pathname, search: history.location.search, hash: NOTE_HASH });
+        }
+    };
+
+    const closeDetail = () => {
+        if (history.location.hash === NOTE_HASH) history.goBack(); // the listener below shows the list
+        else setMobileView("list");
+    };
+
+    useEffect(() => {
+        // A reload on /notesv2#note has no list entry behind it, so drop the hash.
+        if (history.location.hash === NOTE_HASH) {
+            history.replace({ pathname: history.location.pathname, search: history.location.search });
+        }
+        return history.listen((location) => {
+            if (location.hash !== NOTE_HASH) setMobileView("list");
+        });
+    }, [history]);
+
+    useEffect(() => {
+        if (!isCompact) return;
+        // Open a note at its top; going back returns to where the list was.
+        window.scrollTo({ top: mobileView === "note" ? 0 : listScrollY.current, left: 0, behavior: "instant" });
+    }, [mobileView, isCompact]);
+
+    useEffect(() => {
+        // The editor toolbar sticks just below the fixed navbar.
+        const measure = () => {
+            const nav = document.querySelector(".navbar.fixed-top");
+            setNavHeight(nav ? nav.offsetHeight : 0);
+        };
+        measure();
+        window.addEventListener("resize", measure);
+        return () => window.removeEventListener("resize", measure);
+    }, []);
 
     const fetchUser = async () => {
         try {
@@ -59,12 +112,13 @@ const NotesV2 = () => {
     const handleNewNote = () => {
         setSelectedNote({ _id: null, title: "", content: "" });
         setOriginalNote(null);
-        console.log("as")
+        openDetail();
     };
 
     const handleNoteClick = (note) => {
         setSelectedNote(note);
         setOriginalNote(note);
+        openDetail();
     };
 
     const handleSave = async (noteToSave) => {
@@ -95,8 +149,11 @@ const NotesV2 = () => {
             //     [updatedNote._id]: updatedNote,
             // }));
 
-            setSelectedNote(updatedNote);
-            setOriginalNote(updatedNote);
+            // The save is debounced: if another note was opened meanwhile (e.g. back to the
+            // list and a different note on a phone), don't jump back to this one.
+            const isStillOpen = (prev) => !prev || (noteToSave._id ? prev._id === noteToSave._id : !prev._id);
+            setSelectedNote((prev) => (isStillOpen(prev) ? updatedNote : prev));
+            setOriginalNote((prev) => (isStillOpen(prev) ? updatedNote : prev));
         } catch (err) {
             console.error(err);
         } finally {
@@ -186,34 +243,40 @@ const NotesV2 = () => {
 
 
     return (
-        <div style={{ overflow: "hidden" }}>
-            <ChatPage reload={fetchNotes} />
+        <div
+            className={`notesv2-page${isCompact ? ` notesv2-compact notesv2-compact--${mobileView}` : ""}`}
+            style={navHeight ? { "--notesv2-nav-h": `${navHeight}px` } : undefined}
+        >
+            {/* The floating chat button would sit on top of the note text on a phone; it stays on the list view. */}
+            <ChatPage reload={fetchNotes} hideLauncher={isCompact && mobileView === "note"} />
 
             <Header page="notes" fetchNotes={fetchNotes} user={user} loading={loading} />
             <Notification alert={alert} setAlert={setAlert} />
 
             <Grid container spacing={2} style={{ padding: 10 }}>
-                {!showEditorOnly && (
+                {showList && (
                     <Grid item xs={12} md={4}>
                         <Paper
+                            className="notesv2-list"
                             style={{
                                 padding: 1,
-                                height: isMobile ? "auto" : "80vh",
-                                overflowY: "auto",
+                                height: isCompact ? "auto" : "80vh",
+                                overflowY: isCompact ? "visible" : "auto",
                                 backgroundColor: "#1e1e1e",
                                 color: "#e8eaed"
                             }}
                         >
                             <div className="d-flex justify-content-between align-items-center mb-2">
                                 <h5>Your Notes</h5>
-                                <Button variant="primary" size="sm" onClick={handleNewNote}>
+                                <Button className="notesv2-new-btn" variant="primary" size="sm" onClick={handleNewNote}>
                                     + New
                                 </Button>
                             </div>
                             <input
                                 type="text"
-                                className="form-control mb-3"
+                                className="form-control mb-3 notesv2-search"
                                 placeholder="Search notes..."
+                                aria-label="Search notes"
                                 onChange={(e) => handleSearch(e.target.value)}
                                 style={{ backgroundColor: "#2b2b2b", color: "#e8eaed", border: "none" }}
                             />
@@ -231,6 +294,7 @@ const NotesV2 = () => {
                                     fetchNotes={fetchNotes}
                                     setLoading={setLoading}
                                     setNotes={setNotes}
+                                    inlineActions={isCompact || noHover}
                                 />
                             ))}
 
@@ -246,34 +310,26 @@ const NotesV2 = () => {
                                     fetchNotes={fetchNotes}
                                     setLoading={setLoading}
                                     setNotes={setNotes}
+                                    inlineActions={isCompact || noHover}
                                 />
                             ))}
                         </Paper>
                     </Grid>
                 )}
 
-                {(!isMobile || showEditorOnly) && (
+                {showDetail && (
                     <Grid item xs={12} md={8}>
                         <Paper
+                            className="notesv2-detail"
                             style={{
-                                padding: 16,
-                                height: isMobile ? "auto" : "80vh",
+                                padding: isCompact ? "12px 10px" : 16,
+                                height: isCompact ? "auto" : "80vh",
                                 backgroundColor: "#1e1e1e",
                                 color: "#e8eaed",
                                 display: "flex",
                                 flexDirection: "column",
                             }}
                         >
-                            {isMobile && (
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    className="mb-3"
-                                    onClick={() => setSelectedNote(null)}
-                                >
-                                    ← Back to Notes
-                                </Button>
-                            )}
                             {selectedNote && (
                                 <NotesV2Detailed
                                     key={selectedNote._id || "new"}
@@ -282,6 +338,8 @@ const NotesV2 = () => {
                                     changeTitle={changeTitle}
                                     editorRef={editorRef}
                                     setLoading={setLoading}
+                                    compact={isCompact}
+                                    onBack={closeDetail}
                                 />
                             )}
 

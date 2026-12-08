@@ -86,6 +86,12 @@ const ChatPage = (props) => {
         }
     };
 
+    // hideLauncher (optional): hide the floating button and popup without losing the
+    // conversation, e.g. while a note is open full-screen on a phone in Notes v2.
+    if (props.hideLauncher) {
+        return <Notification alert={alert} setAlert={setAlert} />;
+    }
+
     return (
         <>
             {/* Floating Button */}
@@ -94,7 +100,7 @@ const ChatPage = (props) => {
             <div
                 style={{
                     position: 'fixed',
-                    bottom: '20px',
+                    bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
                     left: '20px',
                     zIndex: 1300,
                 }}
@@ -122,10 +128,11 @@ const ChatPage = (props) => {
                 <div
                     style={{
                         position: 'fixed',
-                        bottom: '90px',
+                        bottom: 'calc(90px + env(safe-area-inset-bottom, 0px))',
                         left: '20px',
-                        width: '350px',
-                        height: '500px',
+                        // fit narrow phones (350px + 20px offset overflows a 360px screen)
+                        width: 'min(350px, calc(100vw - 40px))',
+                        height: 'min(500px, calc(100vh - 190px))',
                         zIndex: 1300,
                         backgroundColor: '#121212',
                         borderRadius: '10px',

@@ -3,8 +3,22 @@ import React, { useState } from 'react';
 import { Pin, PinAngle, Archive } from 'react-bootstrap-icons';
 import axios from 'axios';
 
-const NotesV2LeftCard = ({ note, handleNoteClick, setLoading, fetchNotes, setNotes }) => {
+// Plain-text preview. The list API truncates content to 150 chars, which can cut a tag
+// in half, so also drop a trailing unclosed tag; tags become spaces so words don't run together.
+const previewText = (html) =>
+    (html || '')
+        .replace(/<[^>]*(>|$)/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 100);
+
+// inlineActions: show pin / colour / archive as an always-visible row (touch screens and
+// the phone layout have no hover); otherwise they appear on hover as before.
+const NotesV2LeftCard = ({ note, handleNoteClick, setLoading, fetchNotes, setNotes, inlineActions = false }) => {
     const [hover, setHover] = useState(false);
+    const showHoverActions = hover && !inlineActions;
     const colors = [
         { code: '#5c2b29', name: 'Red' },
         { code: '#345920', name: 'Green' },
@@ -67,7 +81,7 @@ const NotesV2LeftCard = ({ note, handleNoteClick, setLoading, fetchNotes, setNot
             }}
         >
             
-            {hover && (
+            {showHoverActions && (
                 <IconButton
                     onClick={(e) => {
                         e.stopPropagation();
@@ -89,7 +103,7 @@ const NotesV2LeftCard = ({ note, handleNoteClick, setLoading, fetchNotes, setNot
                 </IconButton>
             )}
 
-            {hover && (
+            {showHoverActions && (
                 <div
                     style={{
                         position: 'absolute',
@@ -130,12 +144,46 @@ const NotesV2LeftCard = ({ note, handleNoteClick, setLoading, fetchNotes, setNot
                 </div>
             )}
 
-            <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
+            <Typography variant="subtitle1" className="notesv2-card-title" style={{ fontWeight: 600 }}>
                 {note.title || 'Untitled'}
             </Typography>
-            <Typography variant="body2" style={{ color: '#ccc', overflow: 'hidden' }}>
-                {(note.content || '').replace(/<[^>]+>/g, '').slice(0, 100)}...
+            <Typography variant="body2" className="notesv2-card-preview" style={{ color: '#ccc', overflow: 'hidden' }}>
+                {previewText(note.content)}...
             </Typography>
+
+            {inlineActions && (
+                <div className="notesv2-card-actions" onClick={(e) => e.stopPropagation()}>
+                    {/* right-aligned: keeps them clear of the floating chat button (bottom-left) */}
+                    <span className="notesv2-spacer" />
+                    <IconButton
+                        aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
+                        onClick={() => pinNote(note._id)}
+                        sx={{ width: 44, height: 44, color: 'white' }}
+                    >
+                        {note.pinned ? <Pin /> : <PinAngle />}
+                    </IconButton>
+                    {colors.map(({ code, name }) => (
+                        <button
+                            key={code}
+                            type="button"
+                            className="notesv2-swatch"
+                            aria-label={`Set ${name}`}
+                            title={`Set ${name}`}
+                            aria-pressed={note.color === code}
+                            onClick={() => changeColor(code)}
+                        >
+                            <span style={{ backgroundColor: code }} />
+                        </button>
+                    ))}
+                    <IconButton
+                        aria-label="Archive note"
+                        onClick={() => noteArchive(note._id)}
+                        sx={{ width: 44, height: 44, color: 'white' }}
+                    >
+                        <Archive />
+                    </IconButton>
+                </div>
+            )}
         </Paper>
     );
 };

@@ -1,0 +1,147 @@
+/*
+ * Notes v2 (/notesv2). Every rule is scoped to .notesv2-page so no other page is affected.
+ * "Compact" (.notesv2-compact) is the phone/tablet master-detail layout (< 900px wide);
+ * the desktop side-by-side layout keeps its original look.
+ */
+
+/* Clip stray horizontal overflow without turning the page into a scroll container
+   (so the editor toolbar can stick). flow-root keeps the old overflow:hidden margin behaviour. */
+.notesv2-page {
+  display: flow-root;
+  overflow-x: hidden;
+}
+@supports (overflow-x: clip) {
+  .notesv2-page {
+    overflow-x: clip;
+  }
+}
+
+/* Long words / URLs in the note list wrap instead of overflowing (all sizes). */
+.notesv2-page .notesv2-card-title,
+.notesv2-page .notesv2-card-preview {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- compact (phones) ---------- */
+
+.notesv2-compact {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+/* list view: leave room to scroll the last card above the floating chat button */
+.notesv2-compact.notesv2-compact--list {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+}
+
+.notesv2-compact .notesv2-new-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  font-size: 1rem;
+}
+
+.notesv2-compact .notesv2-search,
+.notesv2-compact .notesv2-title {
+  min-height: 44px;
+  font-size: 16px; /* >= 16px so iOS does not zoom on focus */
+}
+
+/* card actions shown inline (no hover on touch screens) */
+.notesv2-page .notesv2-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px -6px -6px;
+}
+.notesv2-page .notesv2-card-actions .notesv2-spacer {
+  flex: 1;
+}
+.notesv2-page .notesv2-swatch {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.notesv2-page .notesv2-swatch > span {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+}
+.notesv2-page .notesv2-swatch[aria-pressed="true"] > span {
+  box-shadow: 0 0 0 2px #1e1e1e, 0 0 0 4px #e8eaed;
+}
+.notesv2-page .notesv2-swatch:focus-visible {
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
+}
+
+/* note view: back + AI Summary row */
+.notesv2-compact .notesv2-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.notesv2-compact .notesv2-back-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px 0 8px;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* editor: grows with the note and the page scrolls (keeps the caret visible above the
+   on-screen keyboard); the toolbar sticks under the fixed navbar. Overrides the global
+   .sun-editor max-height/overflow from pages/form.css for this page only. */
+.notesv2-compact .notesv2-editor .sun-editor {
+  max-height: none !important;
+  overflow: visible !important;
+}
+.notesv2-compact .notesv2-editor .sun-editor .se-toolbar {
+  position: sticky;
+  top: var(--notesv2-nav-h, 0px);
+  z-index: 6;
+}
+.notesv2-compact .notesv2-editor .sun-editor .se-btn-tray .se-btn {
+  min-width: 44px;
+  height: 44px;
+  margin: 1px 0 !important; /* no side margin so the toolbar fits in 2 rows at 360px */
+}
+.notesv2-compact .notesv2-editor .sun-editor .se-btn-tray .se-btn-select {
+  align-items: center;
+}
+.notesv2-compact .notesv2-editor .sun-editor .se-wrapper-wysiwyg {
+  min-height: 45vh;
+}
+/* wide tables scroll inside themselves instead of dragging the whole note sideways */
+.notesv2-compact .notesv2-editor .sun-editor-editable table {
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.notesv2-compact .notesv2-editor .sun-editor-editable img,
+.notesv2-compact .notesv2-editor .sun-editor-editable video,
+.notesv2-compact .notesv2-editor .sun-editor-editable iframe {
+  max-width: 100%;
+}
+
+/* Table headers: SunEditor paints <th> light grey while the app's global form.css makes all
+   editor text white, so header text was invisible at every width. Dark header to match. */
+.notesv2-page .notesv2-editor .sun-editor-editable table th {
+  background-color: #2f3136;
+  color: #e8eaed;
+}
