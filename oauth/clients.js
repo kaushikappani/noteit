@@ -10,28 +10,37 @@
  *
  *   Client ID Metadata Documents — the client_id *is* an https URL serving
  *     the client's metadata as JSON. Newer clients use this instead of
- *     registering, so nothing has to be stored for them.
+ *     registering, so nothing has to be stored for them. ChatGPT does this,
+ *     with https://chatgpt.com/oauth/client.json, and authenticates with
+ *     private_key_jwt (see clientAssertion.js).
  */
 const dns = require("dns");
 const https = require("https");
 const net = require("net");
 const client = require("../middleware/redis");
 const { OAuthError, sha256hex, randomToken, safeEqualHex } = require("./util");
+const { ASSERTION_TYPE, SUPPORTED_ALGS, peekAssertion, verifyClientAssertion } = require("./clientAssertion");
 
 const CLIENT_PREFIX = "oauth_client:";
 const CIMD_CACHE_PREFIX = "oauth_cimd:";
+const JWKS_CACHE_PREFIX = "oauth_jwks:";
 // Registrations are refreshed every time the client gets a token, so this only
 // ever removes clients nobody has used for a year.
 const CLIENT_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 const CIMD_CACHE_MS = 60 * 60 * 1000;
+const JWKS_CACHE_MS = 60 * 60 * 1000;
 const CIMD_MAX_BYTES = 16 * 1024;
+const JWKS_MAX_BYTES = 64 * 1024;
 const CIMD_TIMEOUT_MS = 5000;
 
 const MAX_REDIRECT_URIS = 10;
 const MAX_URI_LENGTH = 2000;
 const MAX_NAME_LENGTH = 200;
+const MAX_INLINE_JWKS_BYTES = 16 * 1024;
 
-const AUTH_METHODS = new Set(["none", "client_secret_post", "client_secret_basic"]);
+const AUTH_METHODS = new Set(["none", "client_secret_post", "client_secret_basic", "private_key_jwt"]);
+const SECRET_METHODS = new Set(["client_secret_post", "client_secret_basic"]);
+const SUPPORTED_GRANTS = new Set(["authorization_code", "refresh_token"]);
 
 // Schemes that must never be a redirect target. Anything else that is not http
 // is a native app's private-use scheme (RFC 8252 §7.1), e.g. cursor://.
@@ -153,18 +162,53 @@ function validateRegistration(body) {
         );
     }
 
-    const grantTypes = asStringArray(body.grant_types, "grant_types") || ["authorization_code"];
-    if (!grantTypes.every((g) => g === "authorization_code" || g === "refresh_token")) {
-        throw new OAuthError("invalid_client_metadata", "Only authorization_code and refresh_token grants are supported");
+    // Grant types we don't offer are dropped rather than refused (RFC 7591 §3.2.1
+    // lets the server register less than asked) — ChatGPT's metadata lists a
+    // jwt-bearer grant it never uses here. Only the code grant is essential.
+    const requestedGrants = asStringArray(body.grant_types, "grant_types") || ["authorization_code"];
+    const grantTypes = requestedGrants.filter((g) => SUPPORTED_GRANTS.has(g));
+    if (!grantTypes.includes("authorization_code")) {
+        throw new OAuthError("invalid_client_metadata", "grant_types must include authorization_code");
     }
-    const responseTypes = asStringArray(body.response_types, "response_types") || ["code"];
-    if (!responseTypes.every((r) => r === "code")) {
-        throw new OAuthError("invalid_client_metadata", "Only the code response type is supported");
+    const responseTypes = (asStringArray(body.response_types, "response_types") || ["code"]).filter((r) => r === "code");
+    if (responseTypes.length === 0) {
+        throw new OAuthError("invalid_client_metadata", "response_types must include code");
+    }
+
+    // Keys for private_key_jwt: inline `jwks` or an https `jwks_uri`, not both.
+    let jwks;
+    let jwksUri;
+    if (body.jwks !== undefined) {
+        if (!body.jwks || !Array.isArray(body.jwks.keys) || JSON.stringify(body.jwks).length > MAX_INLINE_JWKS_BYTES) {
+            throw new OAuthError("invalid_client_metadata", "jwks must be a JWK set with a keys array");
+        }
+        jwks = { keys: body.jwks.keys };
+    }
+    if (body.jwks_uri !== undefined) {
+        jwksUri = optionalString(body.jwks_uri, "jwks_uri");
+        let parsed;
+        try {
+            parsed = new URL(jwksUri);
+        } catch (_) {
+            parsed = null;
+        }
+        if (!parsed || parsed.protocol !== "https:") throw new OAuthError("invalid_client_metadata", "jwks_uri must be an https URL");
+    }
+    if (jwks && jwksUri) throw new OAuthError("invalid_client_metadata", "Use jwks or jwks_uri, not both");
+    if (authMethod === "private_key_jwt" && !jwks && !jwksUri) {
+        throw new OAuthError("invalid_client_metadata", "private_key_jwt needs jwks or jwks_uri");
+    }
+    const signingAlg = optionalString(body.token_endpoint_auth_signing_alg, "token_endpoint_auth_signing_alg", 20);
+    if (signingAlg && !SUPPORTED_ALGS.includes(signingAlg)) {
+        throw new OAuthError("invalid_client_metadata", `token_endpoint_auth_signing_alg must be one of ${SUPPORTED_ALGS.join(", ")}`);
     }
 
     return {
         redirect_uris: redirectUris,
         token_endpoint_auth_method: authMethod,
+        token_endpoint_auth_signing_alg: signingAlg,
+        jwks,
+        jwks_uri: jwksUri,
         grant_types: grantTypes,
         response_types: responseTypes,
         client_name: optionalString(body.client_name, "client_name", MAX_NAME_LENGTH),
@@ -183,7 +227,7 @@ async function registerClient(body) {
 
     let clientSecret;
     const record = { ...metadata, client_id: clientId, client_id_issued_at: issuedAt };
-    if (metadata.token_endpoint_auth_method !== "none") {
+    if (SECRET_METHODS.has(metadata.token_endpoint_auth_method)) {
         clientSecret = `ns_${randomToken(32)}`;
         record.client_secret_hash = sha256hex(clientSecret);
     }
@@ -263,7 +307,7 @@ function publicOnlyLookup(hostname, options, callback) {
     });
 }
 
-function fetchJson(url) {
+function fetchJson(url, { maxBytes = CIMD_MAX_BYTES, what = "metadata document" } = {}) {
     return new Promise((resolve, reject) => {
         const req = https.get(
             url,
@@ -271,14 +315,14 @@ function fetchJson(url) {
             (res) => {
                 if (res.statusCode !== 200) {
                     res.resume();
-                    return reject(new Error(`metadata document answered HTTP ${res.statusCode}`));
+                    return reject(new Error(`${what} answered HTTP ${res.statusCode}`));
                 }
                 const chunks = [];
                 let size = 0;
                 res.on("data", (chunk) => {
                     size += chunk.length;
-                    if (size > CIMD_MAX_BYTES) {
-                        req.destroy(new Error("metadata document is too large"));
+                    if (size > maxBytes) {
+                        req.destroy(new Error(`${what} is too large`));
                         return;
                     }
                     chunks.push(chunk);
@@ -287,13 +331,13 @@ function fetchJson(url) {
                     try {
                         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
                     } catch (_) {
-                        reject(new Error("metadata document is not valid JSON"));
+                        reject(new Error(`${what} is not valid JSON`));
                     }
                 });
                 res.on("error", reject);
             }
         );
-        req.on("timeout", () => req.destroy(new Error("metadata document timed out")));
+        req.on("timeout", () => req.destroy(new Error(`${what} timed out`)));
         req.on("error", reject);
     });
 }
@@ -321,19 +365,29 @@ async function loadMetadataDocumentClient(clientId) {
     if (doc.client_secret !== undefined) {
         throw new OAuthError("invalid_client", "Client metadata documents must not contain a client_secret");
     }
+    // There is nowhere to keep a shared secret for a client nobody registered,
+    // so a metadata document client is either public or proves itself with a
+    // key it publishes.
     const authMethod = doc.token_endpoint_auth_method || "none";
-    if (authMethod !== "none") {
+    if (authMethod !== "none" && authMethod !== "private_key_jwt") {
         throw new OAuthError("invalid_client", `Unsupported token_endpoint_auth_method ${authMethod} for a metadata document client`);
     }
 
     let metadata;
     try {
-        metadata = validateRegistration({ ...doc, token_endpoint_auth_method: "none" });
+        metadata = validateRegistration({ ...doc, token_endpoint_auth_method: authMethod });
     } catch (e) {
         throw new OAuthError("invalid_client", `Client metadata document is invalid: ${e.description || e.message}`);
     }
 
-    const record = { ...metadata, client_id: clientId, metadata_document: true };
+    // Some clients (ChatGPT) also list the methods they can fall back to. If
+    // "none" is among them, an unauthenticated token request is the client's
+    // own declared choice rather than an impersonation attempt.
+    const alsoSupported = Array.isArray(doc.token_endpoint_auth_methods_supported)
+        ? doc.token_endpoint_auth_methods_supported.filter((m) => typeof m === "string" && AUTH_METHODS.has(m))
+        : undefined;
+
+    const record = { ...metadata, auth_methods_supported: alsoSupported, client_id: clientId, metadata_document: true };
     await client.v4.set(cacheKey, JSON.stringify(record), { PX: CIMD_CACHE_MS });
     return record;
 }
@@ -373,7 +427,71 @@ function readClientCredentials(req) {
     return { clientId: body.client_id, secret: body.client_secret, viaBasic: false };
 }
 
-async function authenticateClient(req) {
+/**
+ * A client's JWK set for private_key_jwt: inline, or fetched from jwks_uri and
+ * cached. `refresh` bypasses the cache (when no key matched, i.e. the client
+ * may have rotated), at most once a minute per URI so a stream of assertions
+ * with made-up key ids cannot turn this server into a fetch amplifier.
+ */
+async function loadClientKeys(oauthClient, { refresh = false } = {}) {
+    if (oauthClient.jwks) return oauthClient.jwks.keys;
+    if (!oauthClient.jwks_uri) return [];
+
+    const uriHash = sha256hex(oauthClient.jwks_uri);
+    const cacheKey = JWKS_CACHE_PREFIX + uriHash;
+    const cached = await client.v4.get(cacheKey);
+    if (cached) {
+        if (!refresh) {
+            try {
+                return JSON.parse(cached).keys || [];
+            } catch (_) {
+                // refetch below
+            }
+        } else {
+            const allowed = await client.v4.set(`${JWKS_CACHE_PREFIX}refresh:${uriHash}`, "1", { NX: true, PX: 60 * 1000 });
+            if (allowed !== "OK") return [];
+        }
+    }
+
+    let jwks;
+    try {
+        jwks = await fetchJson(oauthClient.jwks_uri, { maxBytes: JWKS_MAX_BYTES, what: "jwks_uri" });
+    } catch (e) {
+        throw new OAuthError("invalid_client", `Could not load the client's keys: ${e.message}`, 401);
+    }
+    if (!jwks || !Array.isArray(jwks.keys)) throw new OAuthError("invalid_client", "jwks_uri did not return a JWK set", 401);
+    await client.v4.set(cacheKey, JSON.stringify({ keys: jwks.keys }), { PX: JWKS_CACHE_MS });
+    return jwks.keys;
+}
+
+/**
+ * Authenticate the client at the token / revocation endpoint.
+ *
+ * `audiences` are the values a private_key_jwt assertion's `aud` may carry:
+ * this server's issuer and the endpoint URL being called.
+ */
+async function authenticateClient(req, { audiences = [] } = {}) {
+    const body = req.body || {};
+
+    // private_key_jwt (RFC 7523 §2.2)
+    if (body.client_assertion !== undefined || body.client_assertion_type !== undefined) {
+        if (body.client_assertion_type !== ASSERTION_TYPE) {
+            throw new OAuthError("invalid_client", `client_assertion_type must be ${ASSERTION_TYPE}`, 401);
+        }
+        const peeked = peekAssertion(body.client_assertion);
+        if (!peeked) throw new OAuthError("invalid_client", "client_assertion is not a JWT", 401);
+        const clientId = body.client_id || peeked.payload.sub || peeked.payload.iss;
+        if (typeof clientId !== "string") throw new OAuthError("invalid_client", "client_assertion names no client", 401);
+
+        const oauthClient = await resolveClient(clientId);
+        if (!oauthClient) throw new OAuthError("invalid_client", "Unknown client", 401);
+        if (!oauthClient.jwks && !oauthClient.jwks_uri) {
+            throw new OAuthError("invalid_client", "Client has no published keys for private_key_jwt", 401);
+        }
+        await verifyClientAssertion({ assertion: body.client_assertion, oauthClient, audiences, loadKeys: loadClientKeys });
+        return oauthClient;
+    }
+
     const { clientId, secret, viaBasic } = readClientCredentials(req);
     if (!clientId) throw new OAuthError("invalid_client", "client_id is required", 401);
 
@@ -384,6 +502,11 @@ async function authenticateClient(req) {
         if (typeof secret !== "string" || !safeEqualHex(oauthClient.client_secret_hash, sha256hex(secret))) {
             throw new OAuthError("invalid_client", "Client authentication failed", 401, viaBasic);
         }
+    } else if (
+        oauthClient.token_endpoint_auth_method === "private_key_jwt" &&
+        !(oauthClient.auth_methods_supported || []).includes("none")
+    ) {
+        throw new OAuthError("invalid_client", "This client must authenticate with private_key_jwt", 401);
     }
     return oauthClient;
 }

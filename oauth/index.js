@@ -26,6 +26,7 @@ const { publicOrigin, protectedResourceMetadataUrl, trimSlash } = require("./url
 const { OAuthError, withQuery, escapeHtml } = require("./util");
 const clients = require("./clients");
 const tokens = require("./tokens");
+const { SUPPORTED_ALGS } = require("./clientAssertion");
 
 function log(message) {
     console.log(`[noteit-oauth] ${message}`);
@@ -33,6 +34,16 @@ function log(message) {
 
 function resourceUrl(req) {
     return `${publicOrigin(req)}${MCP_PATH}`;
+}
+
+/**
+ * What a private_key_jwt assertion's `aud` may be. RFC 7523 says the token
+ * endpoint; newer guidance says the issuer. Either is accepted, plus the
+ * endpoint actually being called (the revocation endpoint, for revoke).
+ */
+function assertionAudiences(req, endpointPath) {
+    const issuer = publicOrigin(req);
+    return [issuer, `${issuer}/oauth/token`, `${issuer}${endpointPath}`];
 }
 
 /**
@@ -116,8 +127,10 @@ function mountOAuth(app) {
             response_modes_supported: ["query"],
             grant_types_supported: ["authorization_code", "refresh_token"],
             code_challenge_methods_supported: ["S256"],
-            token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
-            revocation_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+            token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic", "private_key_jwt"],
+            token_endpoint_auth_signing_alg_values_supported: SUPPORTED_ALGS,
+            revocation_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic", "private_key_jwt"],
+            revocation_endpoint_auth_signing_alg_values_supported: SUPPORTED_ALGS,
             client_id_metadata_document_supported: true,
             authorization_response_iss_parameter_supported: true,
         });
@@ -209,7 +222,7 @@ function mountOAuth(app) {
 
     oauth.post("/token", asyncHandler(async (req, res) => {
         try {
-            const oauthClient = await clients.authenticateClient(req);
+            const oauthClient = await clients.authenticateClient(req, { audiences: assertionAudiences(req, "/oauth/token") });
             const body = req.body || {};
             const resourceMatches = resourceMatcher(req);
             const resource = singleParam(body.resource);
@@ -245,7 +258,7 @@ function mountOAuth(app) {
 
     oauth.post("/revoke", asyncHandler(async (req, res) => {
         try {
-            const oauthClient = await clients.authenticateClient(req);
+            const oauthClient = await clients.authenticateClient(req, { audiences: assertionAudiences(req, "/oauth/revoke") });
             await tokens.revokeToken({ token: singleParam((req.body || {}).token), oauthClient });
             res.set("Cache-Control", "no-store").status(200).json({});
         } catch (e) {

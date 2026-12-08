@@ -166,8 +166,9 @@ The Noteit app is its own authorization server ([`../oauth/`](../oauth/)), imple
 |---|---|
 | Protected resource metadata (RFC 9728) | `GET /.well-known/oauth-protected-resource/mcp` (also without `/mcp`) |
 | Authorization server metadata (RFC 8414) | `GET /.well-known/oauth-authorization-server` |
-| Dynamic client registration (RFC 7591) | `POST /oauth/register` — public (`none`) and confidential (`client_secret_basic`/`_post`) clients |
-| Client ID metadata documents | a `client_id` that is an https URL is fetched as the client's metadata (private addresses refused) |
+| Dynamic client registration (RFC 7591) | `POST /oauth/register` — public (`none`), secret (`client_secret_basic`/`_post`) and `private_key_jwt` clients |
+| Client ID metadata documents | a `client_id` that is an https URL is fetched as the client's metadata (private addresses refused). ChatGPT uses `https://chatgpt.com/oauth/client.json` |
+| `private_key_jwt` (RFC 7523) | client signs a short-lived JWT with a key from its `jwks`/`jwks_uri`; RS/PS/ES/EdDSA, `aud` = issuer or endpoint, `jti` single use |
 | Authorization code + PKCE S256 | `GET /oauth/authorize` → consent page `/mcp-login?request=…` → `POST /oauth/token` |
 | Refresh tokens, rotated | `POST /oauth/token` with `grant_type=refresh_token`; the old one survives 60 s for concurrent refreshes |
 | Revocation (RFC 7009) | `POST /oauth/revoke` |
