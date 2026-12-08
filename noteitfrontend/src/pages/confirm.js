@@ -12,10 +12,10 @@ const Confirm = ({history}) => {
         try {
             const { data } = await axios.get(`/api/users/confirm/${id}`);
             setData(data);
-            setTimeout(() => history.push("/notes"), 3000)
+            setTimeout(() => history.push("/notesv2"), 3000)
         } catch (err) {
             setError(err);
-            // setTimeout(() => history.push("/notes"), 3000)
+            // setTimeout(() => history.push("/notesv2"), 3000)
         }
     }
     useEffect(() => {

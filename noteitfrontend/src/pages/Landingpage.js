@@ -27,7 +27,7 @@ const Landingpage = ({ history }) => {
             authData.platform = isMobile ? "mobile" : "web"; 
             const { data } = await axios.post("/api/users/login", authData, config)
             localStorage.setItem('userInfo', JSON.stringify(data))
-            history.push("/notes")
+            history.push("/notesv2")
             setLoading(false);
         } catch (e) {
             setError(e.response ? e.response.data.message : "Error occured please try again");
@@ -40,7 +40,7 @@ const Landingpage = ({ history }) => {
             const { data } = await axios.get("/api/users/verifytoken", {
                 withCredentials: true,
             });
-            history.push("/notes");
+            history.push("/notesv2");
             
         } catch (err) {
             

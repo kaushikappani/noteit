@@ -22,7 +22,7 @@ const Header = (props) => {
             <Navbar className="navbar fixed-top navbar-expand navbar-dark bg-dark" expand="sm">
                 <Container className="m-auto">
                     <Navbar.Brand>
-                        <Link to="/notes">
+                        <Link to="/notesv2">
                             <img src={Icon} style={{ width: "20px", paddingBottom: "2px" }} alt="NoteIt Logo" /> NoteIt
                         </Link>
                     </Navbar.Brand>
@@ -34,7 +34,7 @@ const Header = (props) => {
                                 {!props.loading && <Nav.Link onClick={props.fetchNotes} className="icon-spacing"><CloudCheck size={23} /></Nav.Link>}
                                 {props.page === "notes" ?
                                     <Nav.Link as={Link} to="/archived" className="icon-spacing"><Archive size={23} /></Nav.Link> :
-                                    <Nav.Link as={Link} to="/notes" className="icon-spacing"><Grid size={23} /></Nav.Link>
+                                    <Nav.Link as={Link} to="/notesv2" className="icon-spacing"><Grid size={23} /></Nav.Link>
                                 }
                                 <Nav.Link as={Link} to="/stock/portfolio" className="icon-spacing"><PiggyBank size={23} /></Nav.Link>
                                 <Nav.Link as={Link} to="/expensetracker" className="icon-spacing"><CurrencyRupee size={23} /></Nav.Link>

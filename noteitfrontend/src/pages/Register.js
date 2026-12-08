@@ -37,7 +37,7 @@ const Register = () => {
                 localStorage.setItem('userInfo', JSON.stringify(data))
                 setLoading(false)
                 setMessage(null)
-                history.push("/notes")
+                history.push("/notesv2")
             } catch (e) {
                 console.log(e)
                 setMessage(e.response.data.message)
