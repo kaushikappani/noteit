@@ -32,8 +32,19 @@ self.addEventListener('notificationclick', function (event) {
         event.notification.close();
         // Handle decline logic
     } else {
-        // In case of a click without an action
+        // A plain tap on the notification: open what it's about (a reminder opens its
+        // note), reusing an open NoteIt tab when there is one.
         event.notification.close();
+        const target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href;
+        event.waitUntil(
+            clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+                const existing = windows.find((w) => new URL(w.url).origin === self.location.origin);
+                if (existing && "navigate" in existing) {
+                    return existing.navigate(target).then((w) => (w || existing).focus());
+                }
+                return clients.openWindow(target);
+            })
+        );
     }
 });
 

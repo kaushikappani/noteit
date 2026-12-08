@@ -174,7 +174,17 @@ const remainderModel = mongoose.Schema({
     required:true,
   }, description: {
     type:String,
+  }, note: {
+    // Optional: the note this reminder is about ("Remind me" on a note).
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Note",
+    default: null,
+  }, firedAt: {
+    // When the notification went out; unset for reminders dismissed before firing.
+    type: Date,
+    default: null,
   }, expired: {
+    // true once fired or marked done — the existing name, kept for the MCP tools.
     type: Boolean,
     required: true,
     default: false
@@ -182,6 +192,8 @@ const remainderModel = mongoose.Schema({
     type: Object
   }
 }, { timestamps: true })
+
+remainderModel.index({ user: 1, expired: 1, date: 1 });
 
 const Remainder = mongoose.model("Remainder", remainderModel)
 
