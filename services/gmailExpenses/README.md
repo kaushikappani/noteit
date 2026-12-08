@@ -71,7 +71,7 @@ deleted on delink.
 | `GMAIL_SYNC_INTERVAL_MIN` | no | default `30` |
 | `GMAIL_SYNC_SCHEDULER` | no | `false` disables the background job (Sync now / sync-on-open still work) |
 | `GMAIL_INFERENCE_CAP_PER_USER_DAY` / `_GLOBAL_DAY` | no | defaults 300 / 20000 |
-| `ONNXRUNTIME_NODE_INSTALL` | recommended on Render | `skip` — stops onnxruntime-node's install script downloading GPU (CUDA) binaries on Linux |
+| `ONNXRUNTIME_NODE_INSTALL` | no | `skip` — the repo's `.npmrc` already sets this so `npm install` on Render doesn't download CUDA binaries; set the env var only if a future npm stops honouring `.npmrc` |
 
 Without the required variables the feature reports `enabled: false` and the UI hides itself.
 
