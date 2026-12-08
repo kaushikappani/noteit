@@ -238,13 +238,15 @@ async function syncUser(userId, { reason = "manual" } = {}) {
     const uid = String(userId);
     try {
         if (!isConfigured()) return { skipped: "disabled" };
-        if (!(await model.ensureLoaded())) return { skipped: "model_unavailable" };
+        if (!model.isInstalled()) return { skipped: "model_unavailable" };
         await redisOps.putJson(queuedKey(uid), 1, LOCK_MS / 1000);
         return await withSlot(async () => {
             const lock = await redisOps.acquireLock(lockKey(uid), LOCK_MS);
             if (!lock) return { skipped: "already_running" };
             try {
-                return await runSync(uid, reason);
+                // The model is loaded only while syncs run (see ml/model.js use()).
+                const run = await model.use(() => runSync(uid, reason));
+                return run.ready ? run.value : { skipped: "model_unavailable" };
             } finally {
                 await redisOps.releaseLock(lock).catch(() => {});
             }
@@ -264,7 +266,7 @@ async function isSyncing(userId) {
 
 /** Every active link, one after another (each run is itself bounded). */
 async function syncAllActive(reason) {
-    if (!isConfigured() || !(await model.ensureLoaded())) return;
+    if (!isConfigured() || !model.isInstalled()) return;
     const users = await GmailConnection.find({ status: "active" }).select("user").lean();
     for (const { user } of users) await syncUser(user, { reason });
 }

@@ -131,10 +131,11 @@ async function status(userId) {
     const empty = { enabled: false, modelReady: false, connected: false, mailbox: null, status: null, lastSyncAt: null, syncing: false, pendingCount: 0 };
     if (!isConfigured()) return empty;
 
-    const [conn, pendingCount, modelReady] = await Promise.all([
+    // isInstalled() checks the files and pinned hash without loading the runtime.
+    const modelReady = model.isInstalled();
+    const [conn, pendingCount] = await Promise.all([
         GmailConnection.findOne({ user: uid }).select("mailbox status lastSyncAt").lean(),
         ExpenseDraft.countDocuments({ user: uid }),
-        model.ensureLoaded(),
     ]);
     return {
         ...empty,

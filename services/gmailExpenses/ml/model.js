@@ -46,37 +46,75 @@ function validateManifest(m) {
     return null;
 }
 
-async function load() {
+/**
+ * Manifest + pinned-hash checks, without starting the runtime.
+ * @returns {{ ok: true, manifest, bytes } | { ok: false, reason, level }}
+ */
+function verify() {
     const cfg = getConfig();
     const manifestPath = path.join(cfg.modelDir, "manifest.json");
-    if (!fs.existsSync(manifestPath)) return fail("no model installed", "log");
+    if (!fs.existsSync(manifestPath)) return { ok: false, reason: "no model installed", level: "log" };
 
     let m;
     try {
         m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     } catch (_) {
-        return fail("manifest.json is not valid JSON");
+        return { ok: false, reason: "manifest.json is not valid JSON", level: "warn" };
     }
     const problem = validateManifest(m);
-    if (problem) return fail(problem);
+    if (problem) return { ok: false, reason: problem, level: "warn" };
 
     let bytes;
     try {
         bytes = fs.readFileSync(path.join(cfg.modelDir, m.onnxFile));
     } catch (_) {
-        return fail("model file missing");
+        return { ok: false, reason: "model file missing", level: "warn" };
     }
     const digest = crypto.createHash("sha256").update(bytes).digest("hex");
     if (cfg.modelSha256) {
         if (!/^[a-f0-9]{64}$/.test(cfg.modelSha256) ||
             !crypto.timingSafeEqual(Buffer.from(digest, "hex"), Buffer.from(cfg.modelSha256, "hex"))) {
-            return fail("model file does not match GMAIL_MODEL_SHA256", "error");
+            return { ok: false, reason: "model file does not match GMAIL_MODEL_SHA256", level: "error" };
         }
     } else if (cfg.production) {
-        return fail("GMAIL_MODEL_SHA256 must be set in production", "error");
+        return { ok: false, reason: "GMAIL_MODEL_SHA256 must be set in production", level: "error" };
     } else {
         console.warn(`[gmail-expenses] GMAIL_MODEL_SHA256 not set; dev mode loads the model unpinned (sha256 ${digest})`);
     }
+    return { ok: true, manifest: m, bytes };
+}
+
+// isInstalled() answers the status endpoint without loading the runtime; the
+// (64 MB) hash check is cached until the files or the pinned hash change.
+let installedCache = { key: null, ok: false };
+
+function installKey() {
+    const cfg = getConfig();
+    try {
+        const parts = ["manifest.json"];
+        const m = JSON.parse(fs.readFileSync(path.join(cfg.modelDir, "manifest.json"), "utf8"));
+        if (typeof m.onnxFile === "string") parts.push(path.basename(m.onnxFile));
+        const stats = parts.map((f) => fs.statSync(path.join(cfg.modelDir, f)));
+        return [cfg.modelDir, cfg.modelSha256, ...stats.map((s) => `${s.size}:${s.mtimeMs}`)].join("|");
+    } catch (_) {
+        return null;
+    }
+}
+
+function isInstalled() {
+    if (state.status === "ready") return true;
+    const key = installKey();
+    if (!key) return false;
+    if (installedCache.key !== key) installedCache = { key, ok: verify().ok };
+    return installedCache.ok;
+}
+
+async function load() {
+    const checked = verify();
+    if (!checked.ok) return fail(checked.reason, checked.level);
+    const m = checked.manifest;
+    const cfg = getConfig();
+    const { bytes } = checked;
 
     try {
         ort = require("onnxruntime-node");
@@ -122,6 +160,51 @@ async function ensureLoaded() {
 
 const isReady = () => state.status === "ready";
 const getManifest = () => manifest;
+
+// ─── Load only while needed ──────────────────────────────────────────────────
+// The runtime + an fp32 model is ~175 MB of RAM, a lot on a 512 MB host. It is
+// held only while syncs run and released IDLE_UNLOAD_MS after the last one, so
+// back-to-back syncs (the scheduler's loop over users) reuse one load.
+const IDLE_UNLOAD_MS = 60 * 1000;
+let users = 0;
+let idleTimer = null;
+
+async function unload() {
+    if (users > 0 || state.status !== "ready") return;
+    const s = session;
+    session = null;
+    tokenizer = null;
+    manifest = null;
+    state = { status: "unloaded", reason: null, at: Date.now() };
+    try {
+        if (s && typeof s.release === "function") await s.release();
+    } catch (_) {
+        // nothing useful to do; the session is gone either way
+    }
+    console.log("[gmail-expenses] model unloaded (idle)");
+}
+
+/**
+ * Run fn with the model loaded. Resolves to { ready: false } when the model
+ * can't be loaded, else { ready: true, value }.
+ */
+async function use(fn) {
+    users += 1;
+    if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+    }
+    try {
+        if (!(await ensureLoaded())) return { ready: false };
+        return { ready: true, value: await fn() };
+    } finally {
+        users -= 1;
+        if (users === 0) {
+            idleTimer = setTimeout(() => { idleTimer = null; unload().catch(() => {}); }, IDLE_UNLOAD_MS);
+            if (idleTimer.unref) idleTimer.unref();
+        }
+    }
+}
 
 function tensor(dtype, values, dims) {
     switch (dtype) {
@@ -183,9 +266,10 @@ function getTokenizer() {
 /** Test hook: install a model from an explicit directory regardless of env. */
 function _reset() {
     state = { status: "unloaded", reason: null, at: 0 };
+    installedCache = { key: null, ok: false };
     session = null;
     manifest = null;
     tokenizer = null;
 }
 
-module.exports = { ensureLoaded, isReady, predict, getManifest, getTokenizer, validateManifest, _reset };
+module.exports = { ensureLoaded, isReady, isInstalled, use, unload, predict, getManifest, getTokenizer, validateManifest, _reset };
