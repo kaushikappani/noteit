@@ -37,8 +37,47 @@ compressing proxy is where hosted MCP usually breaks.
 
 ## Signing in
 
-Nobody types a password into a chat. It is a device-code flow with **two**
-secrets, which is the part worth understanding.
+Nobody types a password into a chat. There are two flows.
+
+### OAuth 2.1 (hosted `/mcp`, the default)
+
+The Noteit app is its own authorization server (`oauth/`), built to the MCP
+authorization spec so any OAuth-capable MCP client works without anything
+client-specific: protected resource metadata, authorization server metadata,
+dynamic client registration *and* client ID metadata documents, authorization
+code + PKCE, rotating refresh tokens, revocation.
+
+```
+ client                    Noteit app                                   browser
+   │  POST /mcp (no token)     │                                           │
+   ├──────────────────────────►│ 401 WWW-Authenticate: resource_metadata=… │
+   │  GET /.well-known/…       │                                           │
+   │  POST /oauth/register     │ client_id                                 │
+   │  open /oauth/authorize ───┼──────────────────────────────────────────►│
+   │                           │ 302 → /mcp-login?request=…  (consent)     │
+   │                           │◄── POST /api/oauth/approve (cookie) ──────┤
+   │                           │ code → redirect_uri                       │
+   │  POST /oauth/token        │ verify PKCE, issue grant key "nk_…"       │
+   │  Authorization: Bearer nk_… on every /mcp request                     │
+```
+
+The access token **is a grant key** (below). `/mcp` already resolves
+`Bearer nk_…` per request on whatever session it lands on, so issuing one is all
+OAuth needs to do — the tool layer does not know OAuth exists. This also makes
+OAuth clients immune to session loss, which matters: ChatGPT does not reliably
+reuse an MCP session between tool calls, and the device-code flow below lives in
+the session.
+
+With `MCP_REQUIRE_AUTH` on (the default when mounted), every `/mcp` request
+without a valid token gets the `401` challenge.
+
+All OAuth clients of one user share the one `login:mcp:<id>` JWT, which is
+reused while it has more than 30 days left (`middleware/mcpToken.js`). Minting a
+fresh one per sign-in would sign every other MCP client out.
+
+### `start_login` device-code flow (stdio, standalone, or `MCP_REQUIRE_AUTH=false`)
+
+A device-code flow with **two** secrets, which is the part worth understanding.
 
 ```
  client                MCP server                 Noteit API              browser
@@ -66,8 +105,9 @@ secrets, which is the part worth understanding.
 - The **JWT** never goes to the client and is never printed. It lives in the
   per-session API client.
 
-The deposit mints a **fresh 365-day token in its own `login:mcp:<id>` slot**
-rather than copying the browser's cookie. There is only one slot per platform,
+The deposit puts a **365-day token in its own `login:mcp:<id>` slot** (reusing
+the slot's current token while it has life left) rather than copying the
+browser's cookie. There is only one slot per platform,
 so while MCP shared the web slot, the next ordinary sign-in on the website
 overwrote it and every MCP call started failing with a token mismatch — a large
 part of what "I keep having to log in again" actually was. `protect` accepts all
@@ -119,9 +159,12 @@ grant rather than the token itself.
 
 ## This does not couple the two projects
 
-- **Any MCP client works.** Clients that ignore `_meta` — Claude Desktop, the
-  inspector, stdio — get exactly the old session-bound behaviour, unchanged.
-  Nothing in `mcp-server/` mentions the extension.
+- **Any MCP client works.** On the hosted endpoint, any client that speaks
+  standard MCP OAuth signs in with it. Locally (stdio, standalone), clients that
+  ignore `_meta` get the session-bound `start_login` behaviour, unchanged.
+  Nothing in `mcp-server/` mentions the extension. A client that only knows
+  `start_login` — the extension before it has a grant key — needs OAuth support
+  or `MCP_REQUIRE_AUTH=false` to sign in to the hosted endpoint for the first time.
 - **The extension is generic.** It implements "if a server sends a `_meta`
   credential, store it and replay it", with no mention of Noteit. Any MCP server
   can use the same convention.
@@ -138,7 +181,11 @@ spec feature, and neither side requires the other to implement it.
 | --- | --- | --- |
 | Account JWT | Redis `login:<platform>:<id>` — one slot each for web, mobile, mcp — plus the cookie | 365 days, revoked on logout |
 | Pending login code | Redis `mcp_auth:<code>` (secret hashed) | 5 minutes, single use |
-| Grant | Redis `mcp_grant:<sha256(key)>` | 365 days, capped to the token's remaining life; revoked by `logout` |
+| Grant | Redis `mcp_grant:<sha256(key)>` | 365 days (OAuth access tokens: 7 days), capped to the token's remaining life; revoked by `logout` |
+| OAuth client registration | Redis `oauth_client:<client_id>` (secret hashed) | 365 days, renewed on every token issue |
+| OAuth pending request / code | Redis `oauth_req:<id>` / `oauth_code:<sha256(code)>` | 10 / 5 minutes, single use |
+| OAuth refresh token | Redis `oauth_refresh:<sha256(token)>` | 365 days, rotated on use (60 s grace) |
+| Client metadata document cache | Redis `oauth_cimd:<sha256(url)>` | 1 hour |
 | MCP session | MCP server process memory | 30 days idle, cap 500 |
 | Grant key (client copy) | `chrome.storage.local` — never `.sync` | until revoked |
 | Session id (client copy) | `chrome.storage.local` | 30 days |

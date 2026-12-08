@@ -16,6 +16,8 @@ https://noteit-prod2.onrender.com/mcp          ← streamable HTTP (current spec
 https://noteit-prod2.onrender.com/mcp/sse      ← legacy SSE, for older clients
 ```
 
+The hosted endpoint is protected with **standard MCP OAuth 2.1**, so any remote MCP client that supports OAuth (ChatGPT, Claude, Claude Code, Cursor, VS Code, the MCP Inspector, …) connects by URL alone — choose **OAuth** as the authentication type, leave client ID/secret empty, and sign in on the Noteit page it opens. See [Signing in with OAuth](#signing-in-with-oauth).
+
 ---
 
 ## File Structure
@@ -37,7 +39,7 @@ mcp-server/
 └── README.md
 ```
 
-The Express glue lives outside this folder, in [`../middleware/mcp.js`](../middleware/mcp.js), and is mounted from [`../app.js`](../app.js).
+The Express glue lives outside this folder, in [`../middleware/mcp.js`](../middleware/mcp.js), and is mounted from [`../app.js`](../app.js). The OAuth authorization server that protects the hosted endpoint is in [`../oauth/`](../oauth/), and its consent screen is [`../noteitfrontend/src/pages/McpLogin.js`](../noteitfrontend/src/pages/McpLogin.js).
 
 ---
 
@@ -54,7 +56,9 @@ Everything is env-driven. Copy `.env.example` to `.env` for local runs; on Rende
 | `MCP_JSON_RESPONSE` | `true` | Reply to POSTs with plain JSON instead of an SSE stream. Survives compressing/buffering proxies; set `false` for spec-preferred streaming. |
 | `MCP_SESSION_TTL_MS` | `1800000` (30 min) | Idle HTTP sessions are closed, dropping their cached JWT. |
 | `MCP_ALLOWED_ORIGIN` | `*` | CORS origin, standalone `http` mode. |
-| `MCP_HTTP_ENABLED` | `true` | Set to `false` in the **root** `.env` to stop `app.js` mounting `/mcp`. |
+| `MCP_HTTP_ENABLED` | `true` | Set to `false` in the **root** `.env` to stop `app.js` mounting `/mcp` (and the OAuth endpoints). |
+| `MCP_REQUIRE_AUTH` | `true` | Mounted mode only. `/mcp` answers `401` + `WWW-Authenticate` without a valid bearer token, which is what makes clients start OAuth. `false` reopens it to unauthenticated sessions that log in with `start_login`. |
+| `OAUTH_ISSUER` | derived from the request | Pin the OAuth issuer / resource origin (e.g. `https://noteit-prod2.onrender.com`) when a proxy does not forward the original host and scheme. |
 
 The transport can also be forced per-run with a flag, which beats the env var:
 
@@ -105,9 +109,10 @@ Nothing to run separately. `app.js` mounts the handlers at `MCP_PATH`, so a sing
 - `/mcp` is exempt from the 60-POST/min rate limiter — MCP is JSON-RPC over POST and a tool-heavy session blows straight past it.
 - The mount is registered **before** the production `app.get("*")` catch-all, or the SPA index would swallow it.
 - `NOTEIT_API_URL` can stay unset; the client loops back to `http://127.0.0.1:$PORT`.
-- **`DOMAIN` must be the public URL** (`https://noteit-prod2.onrender.com`). `start_login` builds its browser login URL from it, so a stale `DOMAIN` sends users to the wrong host.
+- **`DOMAIN` must be the public URL** (`https://noteit-prod2.onrender.com`). The OAuth consent page and `start_login` both send the browser to `$DOMAIN/mcp-login`, so a stale `DOMAIN` sends users to the wrong host.
+- The OAuth routes (`/.well-known/oauth-*`, `/oauth/*`, `/api/oauth/*`) are mounted next to `/mcp`, also before the catch-all.
 
-Client config for a remote server:
+Client config for a remote server — no token or client ID; the client discovers OAuth from the `401`:
 
 ```json
 {
@@ -119,6 +124,13 @@ Client config for a remote server:
   }
 }
 ```
+
+| Client | How to connect |
+|---|---|
+| ChatGPT (connectors) | Server URL `…/mcp`, Authentication **OAuth**, leave the advanced OAuth settings as discovered. |
+| Claude (web/desktop custom connector) | Add custom connector with the `…/mcp` URL; leave OAuth client ID/secret empty. |
+| Claude Code | `claude mcp add --transport http noteit https://noteit-prod2.onrender.com/mcp`, then `/mcp` → authenticate. |
+| Cursor / VS Code | Add the URL as an HTTP MCP server; they open the browser for sign-in. |
 
 ### Standalone
 
@@ -139,7 +151,38 @@ Standalone mode also serves `GET /health`, returning the active session count.
 
 ## Sessions and authentication
 
-All tools except `start_login`, `check_login`, and `forgot_password` require a login.
+All tools except `start_login`, `check_login`, and `forgot_password` require a login. There are two ways to get one:
+
+| Flow | Used by |
+|---|---|
+| **OAuth 2.1** (standard MCP authorization) | Every remote client on the hosted `/mcp`. Required there unless `MCP_REQUIRE_AUTH=false`. |
+| **`start_login` device-code flow** | stdio and standalone runs, which have no authorization server; hosted only when `MCP_REQUIRE_AUTH=false`. |
+
+### Signing in with OAuth
+
+The Noteit app is its own authorization server ([`../oauth/`](../oauth/)), implementing what the MCP authorization spec asks for, so nothing is client-specific:
+
+| Piece | Where |
+|---|---|
+| Protected resource metadata (RFC 9728) | `GET /.well-known/oauth-protected-resource/mcp` (also without `/mcp`) |
+| Authorization server metadata (RFC 8414) | `GET /.well-known/oauth-authorization-server` |
+| Dynamic client registration (RFC 7591) | `POST /oauth/register` — public (`none`) and confidential (`client_secret_basic`/`_post`) clients |
+| Client ID metadata documents | a `client_id` that is an https URL is fetched as the client's metadata (private addresses refused) |
+| Authorization code + PKCE S256 | `GET /oauth/authorize` → consent page `/mcp-login?request=…` → `POST /oauth/token` |
+| Refresh tokens, rotated | `POST /oauth/token` with `grant_type=refresh_token`; the old one survives 60 s for concurrent refreshes |
+| Revocation (RFC 7009) | `POST /oauth/revoke` |
+| Resource indicators (RFC 8707), `iss` response param (RFC 9207) | checked / sent on authorize and token |
+
+1. The client calls `/mcp` with no token and gets `401` with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp"`.
+2. It discovers the endpoints, registers itself, and opens `/oauth/authorize` in the browser.
+3. The user signs in (or is already signed in) on `/mcp-login`, sees which app is asking and where it returns to, and clicks **Allow**. Nothing is approved silently.
+4. The client exchanges the code for tokens and sends `Authorization: Bearer <access token>` on every `/mcp` request.
+
+**The access token is a grant key.** `/oauth/token` issues an `nk_…` grant (see below) whose record holds the account JWT, so `/mcp` resolves it exactly the way it resolves `check_login` grants — per request, on any session. That is why OAuth clients are unaffected by session loss: ChatGPT, for one, does not reliably reuse a session between tool calls, which the session-bound `start_login` flow cannot survive. Access tokens last 7 days, refresh tokens 365 days; the `logout` tool revokes both.
+
+Redirect URIs: `https` anywhere, `http` only on loopback (any port — RFC 8252 §7.3, for Claude Code / Cursor / VS Code), and native private-use schemes such as `cursor://`. Registrations are stored in Redis and expire after a year unused.
+
+### The `start_login` device-code flow
 
 Login is a browser device-code flow — no password in chat:
 
@@ -184,23 +227,29 @@ Typical flow: `auth_status` → `start_login` → open the URL → `check_login`
 
 Choosing **SSE** with the plain `/mcp` URL is the one combination guaranteed to fail: `/mcp` speaks streamable HTTP, where a session is opened by `POST initialize`, so a bare `GET` has no session to attach to and is refused. It surfaces in the Inspector as `SSE error: Non-200 status code`. Either switch the transport to Streamable HTTP or add `/sse` to the URL.
 
-Remote connectors (Claude custom connectors and the like) should be given the streamable URL and no auth — this server authenticates inside the session via `start_login`, not at the transport. The OAuth discovery paths under `/.well-known/` deliberately answer 404 so a probing client learns there is no OAuth to do; without that they hit the React catch-all and get `200 text/html`, which reads as a broken auth server rather than an absent one.
+Remote connectors (ChatGPT, Claude custom connectors and the like) should be given the streamable URL with **OAuth** authentication and no client ID or secret — they register themselves. In the Inspector, use the OAuth flow under "Authentication" to sign in.
 
 ### Against the hosted endpoint
+
+Without a token, `/mcp` answers with the OAuth challenge:
 
 ```bash
 curl -i https://noteit-prod2.onrender.com/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+# HTTP/1.1 401 … WWW-Authenticate: Bearer resource_metadata="https://noteit-prod2.onrender.com/.well-known/oauth-protected-resource/mcp"
+
+curl -s https://noteit-prod2.onrender.com/.well-known/oauth-authorization-server
 ```
 
-Grab `Mcp-Session-Id` from the response headers and send it back on every subsequent call:
+With an access token (or a `check_login` grant key), add `-H 'Authorization: Bearer nk_…'` to the initialize call, take `Mcp-Session-Id` from the response headers, and send both on every later call:
 
 ```bash
 curl -s https://noteit-prod2.onrender.com/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
+  -H 'Authorization: Bearer nk_…' \
   -H 'Mcp-Session-Id: <id>' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 ```
@@ -211,6 +260,11 @@ curl -s https://noteit-prod2.onrender.com/mcp \
 
 | Symptom | Cause / fix |
 |---------|-------------|
+| `401` with `WWW-Authenticate: Bearer resource_metadata=…` | Expected without a token: connect with OAuth. Set the client's authentication to OAuth rather than "none". |
+| `401 … error="invalid_token"` | Access token expired or revoked (`logout`). OAuth clients refresh automatically; if refresh also fails, reconnect. |
+| ChatGPT/Claude says "not logged in" after `start_login` | The client does not keep its MCP session, so the device-code login is lost. Use OAuth instead. |
+| "Unknown application" page during sign-in | The client's registration expired or Redis was flushed. Remove and re-add the connector so it registers again. |
+| OAuth metadata shows `http://` or the wrong host | The proxy isn't forwarding `X-Forwarded-Proto`/`Host`. Set `OAUTH_ISSUER` to the public origin. |
 | `Cannot reach Noteit backend at …` | Backend not running, or `NOTEIT_API_URL` wrong. It must be an origin — no `/notesv2` suffix. |
 | `400 Missing mcp-session-id header` | The first request must be `initialize`; reuse the returned `Mcp-Session-Id` afterwards. On a bare `GET`, it means an SSE-transport client was pointed at `/mcp` — use `/mcp/sse`, or switch it to streamable HTTP. |
 | `SSE error: Non-200 status code` | Same thing: SSE transport aimed at `/mcp`. See the transport/URL table above. |

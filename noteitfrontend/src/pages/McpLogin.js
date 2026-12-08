@@ -1,7 +1,196 @@
 import axios from "axios";
 import React, { useState, useEffect } from "react";
 
+/**
+ * /mcp-login serves two flows:
+ *   ?request=<id>  OAuth — an MCP client (ChatGPT, Claude, Cursor, …) is asking
+ *                  for access; the user signs in if needed and approves.
+ *   ?code=<uuid>   the older device-code flow started by the start_login tool.
+ */
 const McpLogin = () => {
+    const request = new URLSearchParams(window.location.search).get("request");
+    return request ? <OAuthAuthorize requestId={request} /> : <DeviceCodeLogin />;
+};
+
+const jsonConfig = { withCredentials: true, headers: { "Content-Type": "application/json" } };
+
+const OAuthAuthorize = ({ requestId }) => {
+    const [client, setClient] = useState(null);
+    const [user, setUser] = useState(null);
+    const [showForm, setShowForm] = useState(false);
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [phase, setPhase] = useState("loading"); // loading | ready | working | redirecting | fatal
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        const load = async () => {
+            try {
+                const { data } = await axios.get(`/api/oauth/request/${encodeURIComponent(requestId)}`);
+                setClient(data);
+            } catch (err) {
+                setError(err.response?.data?.message || "This sign-in request is no longer valid.");
+                setPhase("fatal");
+                return;
+            }
+            try {
+                const { data } = await axios.get("/api/users/info", { withCredentials: true });
+                setUser({ name: data.name, email: data.email });
+            } catch {
+                setShowForm(true);
+            }
+            setPhase("ready");
+        };
+        load();
+    }, [requestId]);
+
+    const finish = async (endpoint) => {
+        const { data } = await axios.post(endpoint, { request: requestId }, jsonConfig);
+        setPhase("redirecting");
+        window.location.assign(data.redirect);
+    };
+
+    const fail = (err) => {
+        setError(err.response?.data?.message || err.message || "Something went wrong.");
+        setPhase("ready");
+    };
+
+    const approve = async () => {
+        setError("");
+        setPhase("working");
+        try {
+            await finish("/api/oauth/approve");
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    const deny = async () => {
+        setError("");
+        setPhase("working");
+        try {
+            await finish("/api/oauth/deny");
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    const signInAndApprove = async (e) => {
+        e.preventDefault();
+        setError("");
+        setPhase("working");
+        try {
+            await axios.post("/api/users/login", { email, password }, jsonConfig);
+            await finish("/api/oauth/approve");
+        } catch (err) {
+            fail(err);
+        }
+    };
+
+    if (phase === "loading") {
+        return (
+            <div style={styles.page}>
+                <div style={styles.card}>
+                    <div style={{ fontSize: "2.5rem", marginBottom: "16px" }}>🔄</div>
+                    <h2 style={styles.title}>Loading…</h2>
+                </div>
+            </div>
+        );
+    }
+
+    if (phase === "fatal") {
+        return (
+            <div style={styles.page}>
+                <div style={styles.card}>
+                    <div style={styles.icon}>⚠️</div>
+                    <h2 style={styles.title}>Can't continue</h2>
+                    <p style={styles.subtitle}>{error}</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (phase === "redirecting") {
+        return (
+            <div style={styles.page}>
+                <div style={styles.card}>
+                    <div style={styles.successIcon}>✅</div>
+                    <h2 style={styles.title}>Returning to {client.client_name}…</h2>
+                    <p style={styles.subtitle}>You can close this tab if it doesn't close on its own.</p>
+                </div>
+            </div>
+        );
+    }
+
+    const busy = phase === "working";
+
+    return (
+        <div style={styles.page}>
+            <div style={styles.card}>
+                <div style={styles.brand}>
+                    <span style={styles.brandIcon}>🤖</span>
+                    <h1 style={styles.brandName}>NoteIt</h1>
+                </div>
+
+                <h2 style={styles.title}>{client.client_name} wants access</h2>
+                <p style={styles.subtitle}>
+                    It will be able to read and change your notes, reminders and expenses on your behalf.
+                </p>
+
+                <div style={styles.codeBadge}>
+                    <span style={styles.codeLabel}>Returns to</span>
+                    <span style={styles.codeValue}>{client.redirect_host}</span>
+                </div>
+
+                {error && <div style={styles.errorBox}>⛔ {error}</div>}
+
+                {user && !showForm ? (
+                    <>
+                        <p style={{ ...styles.subtitle, margin: "0 0 16px 0" }}>
+                            Signed in as <strong>{user.name}</strong> ({user.email})
+                        </p>
+                        <button type="button" onClick={approve} disabled={busy} style={busy ? { ...styles.btn, ...styles.btnDisabled } : styles.btn}>
+                            {busy ? <span style={styles.spinner} /> : "Allow access →"}
+                        </button>
+                        <button type="button" onClick={deny} disabled={busy} style={styles.secondaryBtn}>
+                            Cancel
+                        </button>
+                        <button type="button" onClick={() => setShowForm(true)} disabled={busy} style={styles.linkBtn}>
+                            Not you? Use another account
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <form onSubmit={signInAndApprove} style={styles.form}>
+                            <div style={styles.inputGroup}>
+                                <label style={styles.label}>Email</label>
+                                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                                    placeholder="you@example.com" required style={styles.input} />
+                            </div>
+                            <div style={styles.inputGroup}>
+                                <label style={styles.label}>Password</label>
+                                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="••••••••" required style={styles.input} />
+                            </div>
+                            <button type="submit" disabled={busy} style={busy ? { ...styles.btn, ...styles.btnDisabled } : styles.btn}>
+                                {busy ? <span style={styles.spinner} /> : "Sign in and allow →"}
+                            </button>
+                        </form>
+                        <button type="button" onClick={deny} disabled={busy} style={styles.secondaryBtn}>
+                            Cancel
+                        </button>
+                    </>
+                )}
+
+                <p style={styles.footer}>
+                    Only allow apps you trust. You can disconnect an app by removing it in that app's connector settings.
+                </p>
+            </div>
+        </div>
+    );
+};
+
+const DeviceCodeLogin = () => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
 
@@ -306,6 +495,26 @@ const styles = {
     btnDisabled: {
         opacity: 0.6,
         cursor: "not-allowed",
+    },
+    secondaryBtn: {
+        width: "100%",
+        padding: "12px",
+        marginTop: "10px",
+        background: "transparent",
+        color: "rgba(255,255,255,0.75)",
+        border: "1px solid rgba(255,255,255,0.2)",
+        borderRadius: "12px",
+        fontSize: "0.95rem",
+        cursor: "pointer",
+    },
+    linkBtn: {
+        marginTop: "14px",
+        background: "none",
+        border: "none",
+        color: "#a78bfa",
+        fontSize: "0.85rem",
+        cursor: "pointer",
+        textDecoration: "underline",
     },
     spinner: {
         width: "20px",

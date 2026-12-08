@@ -10,6 +10,7 @@ const cloudinary = require('cloudinary').v2;
 const fs = require("fs")
 const { upload } = require("../middleware/multer");
 const client = require("../middleware/redis");
+const { getOrCreateMcpToken } = require("../middleware/mcpToken");
 
 cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -495,25 +496,10 @@ async function depositMcpToken(req, res) {
     // accepts login:mcp too, so the two live side by side and neither logging
     // out of the browser nor logging back into it disturbs the AI client.
     //
-    // It is also a fresh 365 days. Depositing the existing cookie could hand
-    // over a token with a month left while the grant wrapping it claimed a
-    // year.
-    // The `platform` claim is not read anywhere — every consumer only wants
-    // `id`. It is here to make the payload differ from the web token's, because
-    // JWT timestamps are second-granular and this route runs immediately after
-    // /login on the MCP login page. Without it the two tokens come out byte
-    // identical, both slots hold the same string, and logging out of the
-    // browser deletes the AI client's slot as well — reintroducing exactly the
-    // coupling the separate slot exists to remove.
-    const id = req.user._id;
-    const ttlMilliseconds365Days = 365 * 24 * 60 * 60 * 1000;
-    const token = jwt.sign({ id, platform: "mcp" }, process.env.JWT_SECRET, { expiresIn: "365d" });
-
-    await new Promise((resolve, reject) => {
-        client.set(`login:mcp:${id}`, token, "PX", ttlMilliseconds365Days, (err) =>
-            err ? reject(err) : resolve()
-        );
-    });
+    // The login:mcp slot is shared by every MCP client the user connects,
+    // including OAuth ones, so its token is reused rather than replaced — see
+    // middleware/mcpToken.js.
+    const token = await getOrCreateMcpToken(req.user._id);
 
     // `protect` has already verified the caller, so this is minted for them and
     // nobody else — the request body has no say in it.

@@ -5,7 +5,7 @@ export const authTools = [
   {
     name: "start_login",
     description:
-      "Start the browser-based login flow for Noteit. Returns a URL to open in your browser — no password needed in chat. After calling this, tell the user to open the URL, then call check_login to confirm once they are done.",
+      "Start the browser-based login flow for Noteit. Not needed when the client connected with OAuth — it is already signed in; call auth_status first. Returns a URL to open in your browser — no password needed in chat. After calling this, tell the user to open the URL, then call check_login to confirm once they are done.",
     inputSchema: { type: "object", properties: {} },
   },
   {

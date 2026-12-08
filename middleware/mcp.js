@@ -8,8 +8,10 @@
  */
 const express = require("express");
 const { createRedisGrantStore } = require("./mcpGrants");
+const { protectedResourceMetadataUrl } = require("../oauth/urls");
 
 const MCP_PATH = normalizePath(process.env.MCP_PATH || "/mcp");
+const REQUIRE_AUTH = process.env.MCP_REQUIRE_AUTH !== "false";
 
 // Origins allowed to drive /mcp from a browser, beyond the defaults below.
 // Comma-separated; "*" restores the old allow-everything behaviour.
@@ -73,6 +75,13 @@ function loadHandlers() {
                     ssePath: `${MCP_PATH}/sse`,
                     // The whole point of the mounted build: logins outlive the process.
                     grants: createRedisGrantStore(),
+                    // Standard MCP authorization: a request without a valid
+                    // bearer token gets 401 + WWW-Authenticate pointing at the
+                    // OAuth metadata, which is what makes clients start OAuth.
+                    // MCP_REQUIRE_AUTH=false restores the old behaviour, where
+                    // anyone could open a session and log in with start_login.
+                    requireAuth: REQUIRE_AUTH,
+                    resourceMetadataUrl: (req) => protectedResourceMetadataUrl(req, MCP_PATH),
                 })
             )
             .catch((e) => {
@@ -88,9 +97,10 @@ function loadHandlers() {
 function mountMcp(app, { path = MCP_PATH } = {}) {
     const router = express.Router();
 
-    // Browser-based MCP clients cannot read the session id back without this.
+    // Browser-based MCP clients cannot read the session id, or the OAuth
+    // challenge on a 401, back without this.
     router.use((req, res, next) => {
-        res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+        res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate");
 
         const origin = req.headers.origin;
         if (!isAllowedOrigin(origin, req)) {
@@ -132,7 +142,10 @@ function mountMcp(app, { path = MCP_PATH } = {}) {
     ));
 
     app.use(path, router);
-    log(`mounted at ${path} (streamable http) and ${path}/sse (legacy sse)`);
+    log(
+        `mounted at ${path} (streamable http) and ${path}/sse (legacy sse) — ` +
+            (REQUIRE_AUTH ? "OAuth bearer token required" : "open; clients log in with start_login")
+    );
 
     return { path };
 }

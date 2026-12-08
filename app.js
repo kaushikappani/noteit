@@ -20,6 +20,7 @@ const path = require("path");
 const aiGptRoutes = require("./routes/aigpt");
 const tradebookRoutes = require("./routes/tradebook");
 const { mountMcp, isMcpRequest } = require("./middleware/mcp");
+const { mountOAuth } = require("./oauth");
 const { mountMarketDesk } = require("./marketdesk");
 
 require('./functions/Scheduler');
@@ -117,23 +118,11 @@ mountMarketDesk(app);
 if (process.env.MCP_HTTP_ENABLED !== "false") {
     mountMcp(app);
 
-    // Remote MCP clients probe these before connecting, to find out whether the
-    // server wants an OAuth handshake. The React catch-all below answers every
-    // unknown GET with index.html, so without this they get 200 text/html where
-    // they expect JSON metadata — and a client that cannot read "no OAuth here"
-    // from that may try to start an auth flow instead of just connecting. Noteit
-    // authenticates inside the session (start_login), not at the transport, so
-    // 404 is the honest and useful answer.
-    app.use([
-        "/.well-known/oauth-authorization-server",
-        "/.well-known/oauth-protected-resource",
-        "/.well-known/openid-configuration",
-    ], (req, res) => {
-        res.status(404).json({
-            error: "not_supported",
-            message: "This MCP server does not use OAuth. Connect without auth and call start_login.",
-        });
-    });
+    // OAuth 2.1 sign-in for remote MCP clients (ChatGPT, Claude, Cursor, …):
+    // discovery under /.well-known/, endpoints under /oauth, consent API under
+    // /api/oauth. Also before the catch-all, which would otherwise answer the
+    // metadata URLs with index.html.
+    mountOAuth(app);
 }
 
 

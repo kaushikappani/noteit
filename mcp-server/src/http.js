@@ -51,6 +51,11 @@ export function createMcpHttpHandlers({
   maxSessions,
   ssePath,
   grants = createMemoryGrantStore(),
+  // Off by default: standalone and local runs have no authorization server, so
+  // they keep the start_login flow. The Noteit app turns it on when mounting.
+  requireAuth = false,
+  // (req) => URL of the RFC 9728 protected resource metadata, for the 401 challenge.
+  resourceMetadataUrl,
   log = () => {},
 } = {}) {
   const ttl =
@@ -67,23 +72,23 @@ export function createMcpHttpHandlers({
   const sessions = new Map();
 
   /**
-   * Re-attach a stored login to this session, if the client presented a grant key.
+   * Look up the grant key the request presents, if any.
+   *
+   * A grant key is either what check_login handed out in `_meta`, or an OAuth
+   * access token — the authorization server issues grant keys as access tokens,
+   * so both arrive as `Authorization: Bearer nk_…` and resolve the same way.
    *
    * This is what makes a login outlive the process. The session map is memory
-   * and dies with the server; the grant store is not. A client that kept its
-   * key gets re-authenticated here on the very first request of a brand new
-   * session, so a restart, a redeploy or a second instance costs it a handshake
-   * and nothing else.
+   * and dies with the server; the grant store is not. A client presenting its
+   * key is re-authenticated on the very first request of a brand new session,
+   * so a restart, a redeploy or a second instance costs it a handshake and
+   * nothing else.
    *
-   * A key that no longer resolves — revoked by logout, or expired — is simply
-   * ignored rather than rejected: the session stays open and unauthenticated,
-   * and the tools say "not logged in", which is the truth and is recoverable.
+   * Returns { status: "ok" | "none" | "invalid" | "error", hash?, record? }.
    */
-  async function applyGrant(req, entry) {
-    if (!entry?.api || !entry?.session) return;
-
+  async function resolveGrant(req, entry) {
     const key = grantKeyFromHeaders(req.headers);
-    if (!key) return;
+    if (!key) return { status: "none" };
 
     const hash = hashGrantKey(key);
 
@@ -91,30 +96,77 @@ export function createMcpHttpHandlers({
     // happens in the store, and a session that never looks again would keep
     // working after another client called logout. Re-checking on a timer bounds
     // that window without a Redis round trip on every single tool call.
-    const fresh = Date.now() - (entry.session.grantCheckedAt || 0) < GRANT_RECHECK_MS;
-    if (entry.session.grantHash === hash && entry.api.isAuthenticated() && fresh) return;
+    if (entry?.session && entry.session.grantHash === hash && entry.api.isAuthenticated()) {
+      const fresh = Date.now() - (entry.session.grantCheckedAt || 0) < GRANT_RECHECK_MS;
+      if (fresh) return { status: "ok", hash };
+    }
 
     let record;
     try {
       record = await grants.load(hash);
     } catch (e) {
       log(`grant lookup failed: ${e.message}`);
+      return { status: "error" };
+    }
+
+    return record?.token ? { status: "ok", hash, record } : { status: "invalid", hash };
+  }
+
+  /** Bind a resolved grant to a session, or drop one that stopped resolving. */
+  function bindGrant(entry, auth) {
+    if (!entry?.api || !entry?.session) return;
+
+    if (auth.status === "ok" && auth.record) {
+      entry.api.setToken(auth.record.token);
+      entry.session.grantHash = auth.hash;
+      entry.session.grantCheckedAt = Date.now();
       return;
     }
 
-    if (!record?.token) {
-      // Only interesting once per session; after that it is just noise.
-      if (entry.session.grantHash !== null) {
-        entry.session.grantHash = null;
-        entry.api.clearToken();
-        log(`grant no longer valid (${entry.kind}) — client must log in again`);
-      }
-      return;
+    // A key that no longer resolves — revoked by logout, or expired. With auth
+    // required the request has already been refused; without, the session stays
+    // open and the tools say "not logged in", which is true and recoverable.
+    // Only interesting once per session; after that it is just noise.
+    if (auth.status === "invalid" && entry.session.grantHash !== null) {
+      entry.session.grantHash = null;
+      entry.api.clearToken();
+      log(`grant no longer valid (${entry.kind}) — client must log in again`);
+    }
+  }
+
+  /**
+   * With auth required, refuse anything without a valid token (MCP
+   * authorization spec; RFC 6750 §3 + RFC 9728 §5.1). The WWW-Authenticate
+   * header is how a client finds the OAuth metadata and starts signing in, and
+   * `invalid_token` tells one holding an expired token to refresh it.
+   */
+  function admit(req, res, auth) {
+    if (!requireAuth || auth.status === "ok") return true;
+
+    if (auth.status === "error") {
+      rpcError(res, 503, "Sign-in store unavailable. Try again shortly.");
+      return false;
     }
 
-    entry.api.setToken(record.token);
-    entry.session.grantHash = hash;
-    entry.session.grantCheckedAt = Date.now();
+    const params = [];
+    if (resourceMetadataUrl) params.push(`resource_metadata="${resourceMetadataUrl(req)}"`);
+    if (auth.status === "invalid") {
+      params.push('error="invalid_token"', 'error_description="The access token is invalid, expired or revoked"');
+    }
+    if (!res.headersSent) {
+      res.writeHead(401, {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": `Bearer ${params.join(", ")}`.trim(),
+      });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32001, message: "Authentication required. Connect this server with OAuth." },
+        })
+      );
+    }
+    return false;
   }
 
   function track(id, kind, transport, server, api, session) {
@@ -197,13 +249,18 @@ export function createMcpHttpHandlers({
     const sessionId = req.headers["mcp-session-id"];
 
     try {
+      // Authentication comes before anything else, so an unauthenticated client
+      // is told how to sign in whatever else is wrong with its request.
+      const auth = await resolveGrant(req, sessionId ? sessions.get(sessionId) : undefined);
+      if (!admit(req, res, auth)) return;
+
       if (sessionId) {
         const entry = touch(sessionId);
         if (!entry) {
           rpcError(res, 404, "Unknown or expired MCP session. Re-initialize to continue.");
           return;
         }
-        await applyGrant(req, entry);
+        bindGrant(entry, auth);
         await entry.transport.handleRequest(req, res, body);
         return;
       }
@@ -238,7 +295,7 @@ export function createMcpHttpHandlers({
       await server.connect(transport);
       // Before the handshake is answered, so a returning client is already
       // logged in by the time it asks for anything.
-      await applyGrant(req, { api, session, kind: "streamable-http" });
+      bindGrant({ api, session, kind: "streamable-http" }, auth);
       await transport.handleRequest(req, res, body);
     } catch (e) {
       log(`streamable-http error: ${e.stack || e.message}`);
@@ -252,11 +309,14 @@ export function createMcpHttpHandlers({
    */
   async function handleSseConnect(req, res, postPath) {
     try {
+      const auth = await resolveGrant(req);
+      if (!admit(req, res, auth)) return;
+
       const { server, api, session } = createNoteitServer({ grants });
       const transport = new SSEServerTransport(postPath, res);
       const entry = { transport, server, api, session, kind: "sse" };
       track(transport.sessionId, "sse", transport, server, api, session);
-      await applyGrant(req, entry);
+      bindGrant(entry, auth);
       await server.connect(transport);
     } catch (e) {
       log(`sse connect error: ${e.stack || e.message}`);
@@ -266,16 +326,19 @@ export function createMcpHttpHandlers({
 
   /** POST counterpart of the legacy SSE stream — session comes from ?sessionId=. */
   async function handleSseMessage(req, res, body, sessionId) {
-    const entry = sessionId ? touch(sessionId) : undefined;
-    if (!entry || entry.kind !== "sse") {
-      rpcError(res, 404, "Unknown or expired SSE session. Reconnect to the SSE endpoint.");
-      return;
-    }
-
     try {
+      const entry = sessionId ? sessions.get(sessionId) : undefined;
       // The legacy transport POSTs each call to a different request than the
-      // one that opened the stream, so the key arrives here too.
-      await applyGrant(req, entry);
+      // one that opened the stream, so the key arrives (and is checked) here too.
+      const auth = await resolveGrant(req, entry);
+      if (!admit(req, res, auth)) return;
+
+      if (!entry || entry.kind !== "sse") {
+        rpcError(res, 404, "Unknown or expired SSE session. Reconnect to the SSE endpoint.");
+        return;
+      }
+      touch(sessionId);
+      bindGrant(entry, auth);
       await entry.transport.handlePostMessage(req, res, body);
     } catch (e) {
       log(`sse message error: ${e.stack || e.message}`);

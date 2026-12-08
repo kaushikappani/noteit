@@ -14,6 +14,9 @@
 const client = require("./redis");
 
 const KEY_PREFIX = "mcp_grant:";
+// Owned by oauth/tokens.js; named here only so deleting a grant can take its
+// refresh token with it.
+const REFRESH_PREFIX = "oauth_refresh:";
 // Long enough to hold a key nobody would want truncated, short enough that a
 // junk Authorization header can't be used to write a huge Redis key.
 const MAX_HASH_LEN = 128;
@@ -59,7 +62,19 @@ function createRedisGrantStore() {
 
         async delete(hash) {
             if (!isHash(hash)) return;
+            // An OAuth access token carries the refresh token it was issued
+            // with. Revoke that too, or a client told it is logged out could
+            // just refresh its way back in.
+            const raw = await promisify((cb) => client.get(redisKey(hash), cb));
             await promisify((cb) => client.del(redisKey(hash), cb));
+            try {
+                const { refreshHash } = JSON.parse(raw || "{}");
+                if (isHash(refreshHash)) {
+                    await promisify((cb) => client.del(`${REFRESH_PREFIX}${refreshHash}`, cb));
+                }
+            } catch (_) {
+                // nothing linked
+            }
         },
     };
 }
