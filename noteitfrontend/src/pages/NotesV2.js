@@ -1,46 +1,128 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useHistory } from "react-router-dom";
-import Header from "../components/Header";
-import Notification from "../components/Notification";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHistory, useLocation } from "react-router-dom";
 import axios from "axios";
-import { Grid, Paper, useMediaQuery, useTheme } from "@mui/material";
-import { Button } from "react-bootstrap";
+import { useMediaQuery, useTheme } from "@mui/material";
+import Snackbar from "@mui/material/Snackbar";
+import { Archive, Bell, Journals, PencilSquare, People, PinAngle, Plus, Search, XLg } from "react-bootstrap-icons";
+import Header from "../components/Header";
 import NotesV2LeftCard from "../components/NotesV2LeftCard";
 import NotesV2Detailed from "../components/NotesV2Detailed";
+import ReminderSheet from "../components/notesv2/ReminderSheet";
+import RemindersView from "../components/notesv2/RemindersView";
+import ColorPopover from "../components/notesv2/ColorPopover";
+import Sheet from "../components/notesv2/Sheet";
+import usePushSubscription from "../hooks/usePushSubscription";
+import {
+    NOTE_COLORS,
+    byEdited,
+    deriveTitle,
+    errorMessage,
+    hasText,
+    isDefaultColor,
+    matchesQuery,
+    noteTitle,
+} from "../components/notesv2/noteUtils";
+import { formatWhen, remindersByNote } from "../components/notesv2/reminderUtils";
 import ChatPage from "./NoteItChat";
 import "./NotesV2.css";
 
 // On phones the open note gets its own history entry, so the system/browser back
 // button returns to the list instead of leaving the page.
 const NOTE_HASH = "#note";
+const SAVE_DELAY = 1000;
+const config = { withCredentials: true };
+
+const VIEWS = {
+    all: { label: "All notes", icon: Journals },
+    pinned: { label: "Pinned", icon: PinAngle },
+    reminders: { label: "Reminders", icon: Bell },
+    archived: { label: "Archived", icon: Archive },
+    shared: { label: "Shared with me", icon: People },
+};
+const NOTE_VIEWS = ["all", "pinned", "archived", "shared"];
+
+const EMPTY = {
+    all: { title: "No notes yet", text: "Capture ideas, lists and anything worth keeping." },
+    pinned: { title: "No pinned notes", text: "Pin the notes you use most and they'll stay on top." },
+    archived: { title: "Nothing archived", text: "Archive notes you're done with — they'll wait here." },
+    shared: { title: "Nothing shared with you yet", text: "When someone shares a note with you, it shows up here." },
+};
+
+const sameColor = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+const sortByDate = (list) => [...list].sort((a, b) => new Date(a.date) - new Date(b.date));
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const CardSkeleton = () => (
+    <div className="nv2-card skeleton" aria-hidden="true">
+        <span className="nv2-skel line" style={{ width: "55%" }} />
+        <span className="nv2-skel line" />
+        <span className="nv2-skel line" style={{ width: "80%" }} />
+        <span className="nv2-skel line short" />
+    </div>
+);
 
 const NotesV2 = () => {
     const history = useHistory();
-    const [notes, setNotes] = useState([]);
-    const [user, setUser] = useState({});
-    const [loading, setLoading] = useState(false);
-    const [alert, setAlert] = useState({ open: false, type: "", message: "" });
-    const [selectedNote, setSelectedNote] = useState({ _id: null, title: "", content: "" });
-    const [originalNote, setOriginalNote] = useState(null);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [filteredNoteIds, setFilteredNoteIds] = useState(null); // null = show all
-
+    const location = useLocation();
     const theme = useTheme();
-    // Below md (900px) the two panes would only stack, so show the list OR the open note.
+    // Below md (900px) the panes would only stack, so show the list OR the open note.
     const isCompact = useMediaQuery(theme.breakpoints.down("md"), { noSsr: true });
     // Touch screens can't hover, so card actions are shown inline there.
     const noHover = useMediaQuery("(hover: none)", { noSsr: true });
+
+    const [user, setUser] = useState({});
+    const [busy, setBusy] = useState(0);
+    const [notes, setNotes] = useState([]);
+    const [notesState, setNotesState] = useState({ loading: true, error: null, loaded: false });
+    const [archived, setArchived] = useState({ items: [], loading: false, error: null, loaded: false });
+    const [shared, setShared] = useState({ items: [], loading: false, error: null, loaded: false });
+    const [reminders, setReminders] = useState([]);
+    const [remState, setRemState] = useState({ loading: true, error: null });
+    const [past, setPast] = useState({ items: [], loading: false, error: null, loaded: false });
+    const [view, setView] = useState("all");
+    const [colorFilter, setColorFilter] = useState(null);
+    const [query, setQuery] = useState("");
+    const [now, setNow] = useState(() => new Date());
+    const [toast, setToast] = useState(null);
+    const [openNote, setOpenNote] = useState(null);
+    const [saveInfo, setSaveInfo] = useState({});
+    const [reminderSheet, setReminderSheet] = useState({ open: false, reminder: null, note: null });
+    const [colorTarget, setColorTarget] = useState(null);
+    const [confirmDelete, setConfirmDelete] = useState(null);
+    const [deleting, setDeleting] = useState(false);
+
     const [mobileView, setMobileView] = useState("list"); // "list" | "note" (compact only)
     const showList = !isCompact || mobileView === "list";
     const showDetail = !isCompact || mobileView === "note";
     const listScrollY = useRef(0);
     const [navHeight, setNavHeight] = useState(0);
 
-    const editorRef = useRef();
+    const push = usePushSubscription(user);
 
+    // ---- refs used by saving (stable across renders) ----
+    const mounted = useRef(true);
+    const openRef = useRef(null);
+    openRef.current = openNote;
+    const draftSeq = useRef(0);
+    const serverIds = useRef({}); // open-note key -> note _id (drafts get one when created)
+    const lastSaved = useRef({}); // key -> { title, content, saved } as the server has it
+    const pendingSave = useRef(null); // { key, title, content } waiting for the debounce
+    const saveTimer = useRef(null);
+    const saveChain = useRef(Promise.resolve());
+    const persisting = useRef(new Set()); // note ids with a save on the way
+    const failedSave = useRef(null);
+    const pendingLink = useRef(null); // ?note= waiting for the lists to load
+    const lastNotesView = useRef("all");
+    const flushRef = useRef(() => Promise.resolve());
+
+    const setLoading = useCallback((on) => setBusy((c) => Math.max(0, c + (on ? 1 : -1))), []);
+    const showToast = useCallback((t) => setToast({ id: Date.now(), ...t }), []);
+    const showError = useCallback((e, fallback) => showToast({ message: errorMessage(e, fallback), type: "error" }), [showToast]);
+
+    // ---------------------------------------------------------------- phone layout / history
     const openDetail = () => {
         if (!isCompact) return;
-        listScrollY.current = window.scrollY;
+        if (mobileView !== "note") listScrollY.current = window.scrollY;
         setMobileView("note");
         if (history.location.hash !== NOTE_HASH) {
             history.push({ pathname: history.location.pathname, search: history.location.search, hash: NOTE_HASH });
@@ -57,8 +139,11 @@ const NotesV2 = () => {
         if (history.location.hash === NOTE_HASH) {
             history.replace({ pathname: history.location.pathname, search: history.location.search });
         }
-        return history.listen((location) => {
-            if (location.hash !== NOTE_HASH) setMobileView("list");
+        return history.listen((loc) => {
+            if (loc.hash !== NOTE_HASH) {
+                setMobileView("list");
+                flushRef.current(); // back to the list: save now rather than after the pause
+            }
         });
     }, [history]);
 
@@ -69,7 +154,7 @@ const NotesV2 = () => {
     }, [mobileView, isCompact]);
 
     useEffect(() => {
-        // The editor toolbar sticks just below the fixed navbar.
+        // The editor toolbar and the search bar stick just below the fixed navbar.
         const measure = () => {
             const nav = document.querySelector(".navbar.fixed-top");
             setNavHeight(nav ? nav.offsetHeight : 0);
@@ -79,274 +164,977 @@ const NotesV2 = () => {
         return () => window.removeEventListener("resize", measure);
     }, []);
 
+    // ---------------------------------------------------------------- loading
     const fetchUser = async () => {
         try {
-            const config = { withCredentials: true };
             const { data } = await axios.get("/api/users/info", config);
             setUser(data);
         } catch (e) {
-            setAlert({
-                open: true,
-                type: "warning",
-                message: e.response ? e.response.data.message : e.message,
-            });
+            showError(e, "Please sign in again.");
             history.push("/");
         }
     };
 
-    const fetchNotes = async () => {
+    const fetchNotes = useCallback(async () => {
+        setNotesState((s) => ({ ...s, loading: true, error: null }));
         setLoading(true);
         try {
-            const config = { withCredentials: true };
             const { data } = await axios.get("/api/notes", config);
-            console.log(data.modifiedNotes);
-            setNotes(data.modifiedNotes);
+            if (!mounted.current) return;
+            const fresh = (data.modifiedNotes || []);
+            // Keep what's typed in a note that is still being saved.
+            const pendingId = pendingSave.current && serverIds.current[pendingSave.current.key];
+            const dirty = (id) => persisting.current.has(id) || id === pendingId;
+            setNotes((prev) => {
+                const local = Object.fromEntries(prev.filter((n) => dirty(n._id)).map((n) => [n._id, n]));
+                return fresh.map((n) => (local[n._id] ? { ...n, title: local[n._id].title, content: local[n._id].content } : n));
+            });
+            setNotesState({ loading: false, error: null, loaded: true });
         } catch (e) {
-            localStorage.clear();
-            history.push("/");
+            if (e.response) {
+                // The session is gone (the notes API answers 401/500 then) — as before, back to sign in.
+                localStorage.removeItem("userInfo");
+                history.push("/");
+                return;
+            }
+            setNotesState((s) => ({ loading: false, error: errorMessage(e, "Couldn't load your notes."), loaded: s.loaded }));
         } finally {
             setLoading(false);
         }
+    }, [history, setLoading]);
+
+    const fetchArchived = useCallback(async () => {
+        setArchived((a) => ({ ...a, loading: true, error: null }));
+        try {
+            const { data } = await axios.get("/api/notes/archived", config);
+            if (!mounted.current) return;
+            setArchived({ items: (data.notes || []).map((n) => ({ ...n, archived: true })), loading: false, error: null, loaded: true });
+        } catch (e) {
+            setArchived((a) => ({ ...a, loading: false, error: errorMessage(e, "Couldn't load archived notes.") }));
+        }
+    }, []);
+
+    const fetchShared = useCallback(async () => {
+        setShared((s) => ({ ...s, loading: true, error: null }));
+        try {
+            const { data } = await axios.get("/api/notes/shared", config);
+            if (!mounted.current) return;
+            setShared({ items: (data.notes || []).map((n) => ({ ...n, edit: false, shared: true })), loading: false, error: null, loaded: true });
+        } catch (e) {
+            setShared((s) => ({ ...s, loading: false, error: errorMessage(e, "Couldn't load notes shared with you.") }));
+        }
+    }, []);
+
+    const fetchReminders = useCallback(async () => {
+        setRemState((s) => ({ ...s, loading: true, error: null }));
+        try {
+            const { data } = await axios.get("/api/remainders", config);
+            if (!mounted.current) return;
+            setReminders(sortByDate(Array.isArray(data) ? data : []));
+            setRemState({ loading: false, error: null });
+        } catch (e) {
+            setRemState({ loading: false, error: errorMessage(e, "Couldn't load reminders.") });
+        }
+    }, []);
+
+    const fetchPast = useCallback(async () => {
+        setPast((p) => ({ ...p, loading: true, error: null }));
+        try {
+            const { data } = await axios.get("/api/remainders?scope=past", config);
+            if (!mounted.current) return;
+            setPast({ items: Array.isArray(data) ? data : [], loading: false, error: null, loaded: true });
+        } catch (e) {
+            setPast((p) => ({ ...p, loading: false, error: errorMessage(e, "Couldn't load earlier reminders.") }));
+        }
+    }, []);
+
+    const reloadAll = () => {
+        fetchNotes();
+        fetchShared();
+        fetchReminders();
+        if (archived.loaded) fetchArchived();
+        if (past.loaded) fetchPast();
+    };
+
+    useEffect(() => {
+        mounted.current = true;
+        fetchUser();
+        fetchNotes();
+        fetchShared();
+        fetchReminders();
+        return () => {
+            mounted.current = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        if (view === "archived" && !archived.loaded && !archived.loading && !archived.error) fetchArchived();
+    }, [view, archived, fetchArchived]);
+
+    // Relative times ("in 5 min", "Edited 2 min ago") stay current.
+    useEffect(() => {
+        const t = setInterval(() => setNow(new Date()), 30 * 1000);
+        return () => clearInterval(t);
+    }, []);
+
+    // A reminder that comes due fires on the server and leaves the pending list: refresh then.
+    useEffect(() => {
+        const upcoming = reminders.map((r) => new Date(r.date).getTime()).filter((t) => t > Date.now());
+        if (!upcoming.length) return undefined;
+        const delay = Math.min(...upcoming) - Date.now() + 5000;
+        if (delay > 2147483647) return undefined;
+        const t = setTimeout(() => {
+            fetchReminders();
+            if (past.loaded) fetchPast();
+        }, delay);
+        return () => clearTimeout(t);
+    }, [reminders, past.loaded, fetchReminders, fetchPast]);
+
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.visibilityState === "visible") fetchReminders();
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        return () => document.removeEventListener("visibilitychange", onVisible);
+    }, [fetchReminders]);
+
+    // ---------------------------------------------------------------- saving
+    const setSave = (key, status, error = null) => {
+        if (!mounted.current) return;
+        setSaveInfo((s) => ({ ...s, [key]: { status, error } }));
+    };
+
+    const updateNoteEverywhere = (id, patch) => {
+        const apply = (list) => list.map((n) => (n._id === id ? { ...n, ...(typeof patch === "function" ? patch(n) : patch) } : n));
+        setNotes(apply);
+        setArchived((a) => ({ ...a, items: apply(a.items) }));
+    };
+
+    const persist = async (snap) => {
+        const { key } = snap;
+        const base = lastSaved.current[key];
+        if (base && base.title === snap.title && base.content === snap.content) {
+            setSave(key, base.saved ? "saved" : "idle");
+            return;
+        }
+        let id = serverIds.current[key];
+        if (!id && !snap.title.trim() && !hasText(snap.content) && !/<(img|table|hr)\b/i.test(snap.content || "")) {
+            setSave(key, "idle"); // an empty new note isn't created
+            return;
+        }
+        // The server needs a title and some content; an untitled note is named after its first words.
+        const title = snap.title.trim() || deriveTitle(snap.content) || "Untitled";
+        const content = snap.content || "<p><br></p>";
+        setSave(key, "saving");
+        if (id) persisting.current.add(id);
+        try {
+            if (!id) {
+                const { data } = await axios.post("/api/notes/create", { title, content }, config);
+                id = data._id;
+                serverIds.current[key] = id;
+                if (mounted.current) {
+                    setNotes((list) => [{ ...data, content, view: true, edit: true, user: "" }, ...list.filter((n) => n._id !== id)]);
+                    setOpenNote((o) => (o && o.key === key ? { ...o, _id: id } : o));
+                }
+            } else {
+                let updatedAt = new Date().toISOString();
+                try {
+                    const { data } = await axios.put(`/api/notes/${id}`, { title, content }, config);
+                    if (data && data.updatedAt) updatedAt = data.updatedAt;
+                } catch (e) {
+                    if (!(e.response && e.response.status === 304)) throw e; // 304: nothing changed
+                }
+                if (mounted.current) updateNoteEverywhere(id, { title, content, updatedAt });
+            }
+            lastSaved.current[key] = { title: snap.title, content: snap.content, saved: true };
+            failedSave.current = null;
+            setSave(key, "saved");
+        } catch (e) {
+            failedSave.current = snap;
+            setSave(key, "error", errorMessage(e, "Couldn't save"));
+        } finally {
+            if (id) persisting.current.delete(id);
+        }
+    };
+
+    /** Save whatever is waiting right away; resolves when every save so far has finished. */
+    const flushSave = () => {
+        clearTimeout(saveTimer.current);
+        const snap = pendingSave.current;
+        pendingSave.current = null;
+        if (snap) {
+            saveChain.current = saveChain.current.then(() => persist(snap)).catch(() => {});
+        }
+        return saveChain.current;
+    };
+
+    const queueSave = (snap) => {
+        if (pendingSave.current && pendingSave.current.key !== snap.key) flushSave();
+        pendingSave.current = snap;
+        setSave(snap.key, "pending");
+        clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(flushSave, SAVE_DELAY);
+    };
+
+    flushRef.current = flushSave;
+    useEffect(() => {
+        const flush = () => flushRef.current();
+        const onHide = () => {
+            if (document.visibilityState === "hidden") flush();
+        };
+        document.addEventListener("visibilitychange", onHide);
+        window.addEventListener("pagehide", flush);
+        return () => {
+            document.removeEventListener("visibilitychange", onHide);
+            window.removeEventListener("pagehide", flush);
+            flush(); // leaving the page (e.g. via the navbar) still saves
+        };
+    }, []);
+
+    const handleEdit = (key, { title, content }) => {
+        const id = serverIds.current[key];
+        if (id) {
+            // The list shows the change straight away; the save follows after a pause in typing.
+            updateNoteEverywhere(id, { title: title.trim() || deriveTitle(content) || "Untitled", content });
+        }
+        queueSave({ key, title, content });
+    };
+
+    const handleLoaded = (key, { title, content }) => {
+        const prev = lastSaved.current[key];
+        lastSaved.current[key] = { title, content, saved: prev ? prev.saved : false };
+    };
+
+    const retrySave = () => {
+        if (!failedSave.current) return;
+        queueSave(failedSave.current);
+        flushSave();
+    };
+
+    // ---------------------------------------------------------------- opening notes
+    const openNoteObject = (n) => {
+        const current = openRef.current;
+        const currentId = current && (current._id || serverIds.current[current.key]);
+        if (current && n._id && currentId === n._id) {
+            openDetail(); // already open (e.g. a new note that has just been created)
+            return;
+        }
+        flushSave();
+        const key = n._id || `draft-${++draftSeq.current}`;
+        if (n._id) serverIds.current[key] = n._id;
+        setOpenNote({
+            key,
+            _id: n._id || null,
+            title: n.title || "",
+            color: n.color,
+            pinned: !!n.pinned,
+            archived: !!n.archived,
+            edit: n.edit !== false,
+            updatedAt: n.updatedAt,
+        });
+        openDetail();
+    };
+
+    const closeOpenNote = () => {
+        flushSave();
+        setOpenNote(null);
+        if (isCompact && mobileView === "note") closeDetail();
     };
 
     const handleNewNote = () => {
-        setSelectedNote({ _id: null, title: "", content: "" });
-        setOriginalNote(null);
-        openDetail();
+        if (!["all", "pinned"].includes(view)) setView("all");
+        setQuery("");
+        openNoteObject({});
     };
 
-    const handleNoteClick = (note) => {
-        setSelectedNote(note);
-        setOriginalNote(note);
-        openDetail();
-    };
+    const findLoaded = (id) =>
+        notes.find((n) => n._id === id) || shared.items.find((n) => n._id === id) || archived.items.find((n) => n._id === id);
 
-    const handleSave = async (noteToSave) => {
-        if (!noteToSave || !noteToSave.title || !noteToSave.content) return;
-        if (!noteToSave._id && (noteToSave.title === "" || noteToSave.content === "")) return;
-
+    /** Open a note that may not be in the loaded lists (a reminder's note, a notification link). */
+    const openNoteById = async (id) => {
+        const loaded = findLoaded(id);
+        if (loaded) {
+            openNoteObject(loaded);
+            return;
+        }
         setLoading(true);
         try {
-            const config = { withCredentials: true };
-            const payload = {
-                title: noteToSave.title,
-                content: noteToSave.content,
-            };
-
-            let updatedNote;
-            if (noteToSave._id) {
-                await axios.put(`/api/notes/${noteToSave._id}`, payload, config);
-                updatedNote = { ...noteToSave, ...payload };
-            } else {
-                const { data } = await axios.post(`/api/notes/create`, payload, config);
-                updatedNote = data;
-                await fetchNotes();
+            const [{ data }, arch] = await Promise.all([
+                axios.get(`/api/notes/${id}/h0`, config),
+                archived.loaded ? Promise.resolve(null) : axios.get("/api/notes/archived", config).catch(() => null),
+            ]);
+            let archivedItems = archived.items;
+            if (arch && arch.data) {
+                archivedItems = (arch.data.notes || []).map((n) => ({ ...n, archived: true }));
+                setArchived({ items: archivedItems, loading: false, error: null, loaded: true });
             }
-            console.log(updatedNote);
-            console.log(notes);
-            // setNotes((prevNotes) => ({
-            //     ...prevNotes,
-            //     [updatedNote._id]: updatedNote,
-            // }));
-
-            // The save is debounced: if another note was opened meanwhile (e.g. back to the
-            // list and a different note on a phone), don't jump back to this one.
-            const isStillOpen = (prev) => !prev || (noteToSave._id ? prev._id === noteToSave._id : !prev._id);
-            setSelectedNote((prev) => (isStillOpen(prev) ? updatedNote : prev));
-            setOriginalNote((prev) => (isStillOpen(prev) ? updatedNote : prev));
-        } catch (err) {
-            console.error(err);
+            const inArchive = archivedItems.find((n) => n._id === id);
+            const n = data.note || {};
+            openNoteObject(inArchive || { _id: n._id || id, title: n.title, updatedAt: n.updatedAt, edit: n.edit !== false });
+        } catch (e) {
+            showToast({ message: "That note isn't available any more.", type: "error" });
         } finally {
             setLoading(false);
         }
     };
 
-    function debounce(fn, delay) {
-        let timer;
-        return function (...args) {
-            clearTimeout(timer);
-            timer = setTimeout(() => fn(...args), delay);
-        };
-    }
-
-    const debouncedSave = useRef(debounce(handleSave, 1000)).current;
-
-    const changeEditor = (text) => {
-        setSelectedNote((prev) => {
-            if (!prev || prev.content === text) return prev;
-            const updated = { ...prev, content: text };
-
-            if (updated._id) {
-                if (text !== originalNote?.content) {
-                    debouncedSave(updated);
-                    setNotes((prevNotes) =>
-                        prevNotes.map((note) =>
-                            note._id === updated._id ? { ...note, content: text } : note
-                        )
-                    );
-                }
-            } else {
-                debouncedSave(updated);
-            }
-
-            return updated;
-        });
-    };
-
-
-    const changeTitle = (text) => {
-        setSelectedNote((prev) => {
-            if (!prev || prev.title === text) return prev;
-            const updated = { ...prev, title: text };
-
-            if (updated._id) {
-                if (text !== originalNote?.title) {
-                    debouncedSave(updated);
-                    setNotes((prevNotes) =>
-                        prevNotes.map((note) =>
-                            note._id === updated._id ? { ...note, title: text } : note
-                        )
-                    );
-                }
-            } else {
-                debouncedSave(updated);
-            }
-
-            return updated;
-        });
-    };
-
-    const handleSearch = (term) => {
-        if (!term || notes.length === 0) {
-            setFilteredNoteIds(null);
-            return;
-        }
-
-        const lowerTerm = term.toLowerCase();
-        const matchedIds = notes
-            .filter(n =>
-                n.title.toLowerCase().includes(lowerTerm) ||
-                n.content.toLowerCase().includes(lowerTerm)
-            )
-            .map(n => n._id);
-
-        setFilteredNoteIds(matchedIds);
-    };
-
-
-
+    // Deep links from notifications: /notesv2?note=<id> and /notesv2?view=reminders.
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        const noteId = params.get("note");
+        const wanted = params.get("view");
+        if (!noteId && !wanted) return;
+        // Clean the address first, so the list is the entry the phone's back button returns to.
+        history.replace({ pathname: location.pathname, search: "", hash: "" });
+        if (wanted && VIEWS[wanted]) setView(wanted);
+        if (noteId) pendingLink.current = noteId;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [location.search]);
 
     useEffect(() => {
-        fetchUser();
-        fetchNotes();
-    }, []);
+        if (!pendingLink.current || !notesState.loaded || !(shared.loaded || shared.error)) return;
+        const id = pendingLink.current;
+        pendingLink.current = null;
+        openNoteById(id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [notesState.loaded, shared.loaded, shared.error, location.search]);
 
+    // ---------------------------------------------------------------- note actions
+    const togglePin = async (note) => {
+        const id = note._id;
+        updateNoteEverywhere(id, (n) => ({ pinned: !n.pinned }));
+        try {
+            const { data } = await axios.put(`/api/notes/${id}`, { pinned: true }, config); // the API toggles
+            updateNoteEverywhere(id, { pinned: !!data.pinned, updatedAt: data.updatedAt });
+        } catch (e) {
+            updateNoteEverywhere(id, (n) => ({ pinned: !n.pinned }));
+            showError(e, "Couldn't change the pin.");
+        }
+    };
+
+    const setColor = async (note, code) => {
+        const id = note._id;
+        const before = note.color;
+        updateNoteEverywhere(id, { color: code });
+        try {
+            const { data } = await axios.put(`/api/notes/${id}`, { color: code }, config);
+            updateNoteEverywhere(id, { color: data.color, updatedAt: data.updatedAt });
+        } catch (e) {
+            updateNoteEverywhere(id, { color: before });
+            showError(e, "Couldn't change the colour.");
+        }
+    };
+
+    const isOpen = (id) => {
+        const o = openRef.current;
+        return !!o && (o._id || serverIds.current[o.key]) === id;
+    };
+
+    const unarchiveNote = async (note, { silent = false } = {}) => {
+        const id = note._id;
+        const moved = { ...note, archived: false };
+        setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
+        setNotes((list) => [moved, ...list.filter((n) => n._id !== id)]);
+        if (isOpen(id)) setOpenNote((o) => ({ ...o, archived: false }));
+        try {
+            await axios.put(`/api/notes/${id}`, { archived: true }, config); // toggles back
+            if (!silent) showToast({ message: "Moved back to your notes" });
+        } catch (e) {
+            setNotes((list) => list.filter((n) => n._id !== id));
+            setArchived((a) => ({ ...a, items: [note, ...a.items] }));
+            showError(e, "Couldn't unarchive the note.");
+        }
+    };
+
+    const archiveNote = async (note) => {
+        const id = note._id;
+        if (isOpen(id)) {
+            await flushSave();
+            closeOpenNote();
+        }
+        const moved = { ...note, archived: true, pinned: note.pinned };
+        setNotes((list) => list.filter((n) => n._id !== id));
+        setArchived((a) => (a.loaded ? { ...a, items: [moved, ...a.items.filter((n) => n._id !== id)] } : a));
+        try {
+            await axios.put(`/api/notes/${id}`, { archived: true }, config);
+            showToast({ message: "Note archived", action: { label: "Undo", run: () => unarchiveNote(moved, { silent: true }) } });
+        } catch (e) {
+            setNotes((list) => [note, ...list]);
+            setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
+            showError(e, "Couldn't archive the note.");
+        }
+    };
+
+    const deleteNote = async (note) => {
+        const id = note._id;
+        setDeleting(true);
+        try {
+            // Edits waiting for a note that is being deleted don't matter any more.
+            if (pendingSave.current && serverIds.current[pendingSave.current.key] === id) {
+                clearTimeout(saveTimer.current);
+                pendingSave.current = null;
+            }
+            await saveChain.current;
+            await axios.delete(`/api/notes/${id}`, config);
+            setReminders((list) => list.filter((r) => !(r.note && r.note._id === id)));
+            setNotes((list) => list.filter((n) => n._id !== id));
+            setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
+            if (isOpen(id)) {
+                setOpenNote(null);
+                if (isCompact && mobileView === "note") closeDetail();
+            }
+            setConfirmDelete(null);
+            showToast({ message: "Note deleted" });
+        } catch (e) {
+            showError(e, "Couldn't delete the note.");
+        } finally {
+            setDeleting(false);
+        }
+    };
+
+    // ---------------------------------------------------------------- reminders
+    const upsertReminder = (r) => {
+        if (r.expired) {
+            setReminders((list) => list.filter((x) => x._id !== r._id));
+            setPast((p) => ({ ...p, items: [r, ...p.items.filter((x) => x._id !== r._id)] }));
+        } else {
+            setReminders((list) => sortByDate([...list.filter((x) => x._id !== r._id), r]));
+            setPast((p) => ({ ...p, items: p.items.filter((x) => x._id !== r._id) }));
+        }
+    };
+
+    const submitReminder = async (payload, existing) => {
+        const { data } = existing
+            ? await axios.put(`/api/remainders/${existing._id}`, payload, config)
+            : await axios.post("/api/remainders/add", payload, config);
+        const r = data.reminder;
+        upsertReminder(r);
+        showToast({ message: `Reminder set for ${formatWhen(r.date)}` });
+    };
+
+    const snoozeReminder = async (r, date, { silent = false } = {}) => {
+        try {
+            const { data } = await axios.put(`/api/remainders/${r._id}`, { date: date.toISOString() }, config);
+            upsertReminder(data.reminder);
+            if (!silent) showToast({ message: `Snoozed until ${formatWhen(date)}` });
+        } catch (e) {
+            showError(e, "Couldn't snooze the reminder.");
+        }
+    };
+
+    const doneReminder = async (r) => {
+        setReminders((list) => list.filter((x) => x._id !== r._id));
+        try {
+            const { data } = await axios.post(`/api/remainders/${r._id}/done`, {}, config);
+            upsertReminder(data.reminder);
+            const due = new Date(r.date);
+            showToast({
+                message: "Reminder done",
+                action: due > new Date() ? { label: "Undo", run: () => snoozeReminder(r, due, { silent: true }) } : null,
+            });
+        } catch (e) {
+            setReminders((list) => sortByDate([...list.filter((x) => x._id !== r._id), r]));
+            showError(e, "Couldn't complete the reminder.");
+        }
+    };
+
+    const deleteReminder = async (r) => {
+        try {
+            await axios.delete(`/api/remainders/${r._id}`, config);
+            setReminders((list) => list.filter((x) => x._id !== r._id));
+            setPast((p) => ({ ...p, items: p.items.filter((x) => x._id !== r._id) }));
+            showToast({ message: "Reminder deleted" });
+        } catch (e) {
+            showError(e, "Couldn't delete the reminder.");
+        }
+    };
+
+    const openReminderSheet = (opts) => setReminderSheet({ open: true, reminder: null, note: null, ...opts });
+
+    // ---------------------------------------------------------------- derived data
+    const byNote = useMemo(() => remindersByNote(reminders), [reminders]);
+
+    const openMeta = useMemo(() => {
+        if (!openNote) return null;
+        const id = openNote._id || serverIds.current[openNote.key] || null;
+        const live =
+            id &&
+            (notes.find((n) => n._id === id) || archived.items.find((n) => n._id === id) || shared.items.find((n) => n._id === id));
+        if (!live) return { ...openNote, _id: id };
+        return {
+            ...openNote,
+            _id: id,
+            title: live.title,
+            color: live.color,
+            pinned: !!live.pinned,
+            archived: archived.items.some((n) => n._id === id) || (!notes.some((n) => n._id === id) && openNote.archived),
+            updatedAt: live.updatedAt || openNote.updatedAt,
+            edit: live.edit !== false,
+        };
+    }, [openNote, notes, archived.items, shared.items]);
+
+    const openId = openMeta && openMeta._id;
+
+    const usedColors = useMemo(
+        () => NOTE_COLORS.filter((c) => !isDefaultColor(c.code) && notes.some((n) => sameColor(n.color, c.code))),
+        [notes]
+    );
+
+    useEffect(() => {
+        if (colorFilter && !usedColors.some((c) => sameColor(c.code, colorFilter))) setColorFilter(null);
+    }, [usedColors, colorFilter]);
+
+    const counts = {
+        all: notes.length,
+        pinned: notes.filter((n) => n.pinned).length,
+        reminders: reminders.length,
+        archived: archived.loaded ? archived.items.length : null,
+        shared: shared.loaded ? shared.items.length : null,
+    };
+
+    const noteView = NOTE_VIEWS.includes(view) ? view : null;
+    const listState = view === "archived" ? archived : view === "shared" ? shared : notesState;
+    const source = view === "archived" ? archived.items : view === "shared" ? shared.items : notes;
+    const colorApplies = colorFilter && (view === "all" || view === "pinned");
+    const visible = source
+        .filter((n) => view !== "pinned" || n.pinned)
+        .filter((n) => !colorApplies || sameColor(n.color, colorFilter))
+        .filter((n) => matchesQuery(n, query.trim()))
+        .sort(byEdited);
+    const sections =
+        view === "all"
+            ? [
+                  { id: "pinned", label: "Pinned", items: visible.filter((n) => n.pinned) },
+                  { id: "others", label: visible.some((n) => n.pinned) ? "Others" : null, items: visible.filter((n) => !n.pinned) },
+              ].filter((s) => s.items.length)
+            : [{ id: view, label: null, items: visible }];
+
+    const selectView = (v) => {
+        setView(v);
+        if (NOTE_VIEWS.includes(v)) lastNotesView.current = v;
+        if (v === "reminders" || v === "archived" || v === "shared") setColorFilter(null);
+    };
+
+    const inlineActions = isCompact || noHover;
+
+    // ---------------------------------------------------------------- render pieces
+    const renderCard = (note) => (
+        <NotesV2LeftCard
+            key={note._id}
+            note={note}
+            now={now}
+            variant={view === "archived" ? "archived" : view === "shared" ? "shared" : "active"}
+            selected={!isCompact && openId === note._id}
+            reminder={(byNote[note._id] || [])[0] || null}
+            inlineActions={inlineActions}
+            onOpen={openNoteObject}
+            onTogglePin={togglePin}
+            onColor={(n, el) => setColorTarget({ note: n, el })}
+            onArchive={archiveNote}
+            onUnarchive={(n) => unarchiveNote(n)}
+            onDelete={(n) => setConfirmDelete(n)}
+            onRemind={(n) => openReminderSheet({ note: { _id: n._id, title: n.title } })}
+        />
+    );
+
+    const renderNotesList = () => {
+        if (listState.loading && !source.length) {
+            return (
+                <div className="nv2-cards" aria-busy="true" aria-label="Loading notes">
+                    {[0, 1, 2, 3].map((i) => (
+                        <CardSkeleton key={i} />
+                    ))}
+                </div>
+            );
+        }
+        if (listState.error && !source.length) {
+            return (
+                <div className="nv2-error" role="alert">
+                    <span>{listState.error}</span>
+                    <button
+                        type="button"
+                        className="nv2-btn"
+                        onClick={view === "archived" ? fetchArchived : view === "shared" ? fetchShared : fetchNotes}
+                    >
+                        Retry
+                    </button>
+                </div>
+            );
+        }
+        if (!visible.length) {
+            const searching = query.trim();
+            const empty = searching
+                ? { title: "No matching notes", text: `Nothing ${view === "all" ? "" : `in ${VIEWS[view].label} `}matches “${searching}”.` }
+                : colorApplies
+                    ? { title: "No notes in this colour", text: "Pick another colour, or clear the filter." }
+                    : EMPTY[view];
+            const Icon = searching ? Search : VIEWS[view].icon;
+            return (
+                <div className="nv2-empty">
+                    <div className="nv2-empty-art" aria-hidden="true">
+                        <Icon size={28} />
+                    </div>
+                    <h2>{empty.title}</h2>
+                    <p>{empty.text}</p>
+                    {searching ? (
+                        <button type="button" className="nv2-btn" onClick={() => setQuery("")}>
+                            Clear search
+                        </button>
+                    ) : colorApplies ? (
+                        <button type="button" className="nv2-btn" onClick={() => setColorFilter(null)}>
+                            Clear filter
+                        </button>
+                    ) : (
+                        (view === "all" || view === "pinned") &&
+                        !isCompact && (
+                            <button type="button" className="nv2-btn primary" onClick={handleNewNote}>
+                                <Plus size={20} aria-hidden="true" /> New note
+                            </button>
+                        )
+                    )}
+                </div>
+            );
+        }
+        return sections.map((s) => (
+            <div key={s.id} className="nv2-section">
+                {s.label && (
+                    <h2 className="nv2-section-label">
+                        {s.label}
+                        <span className="nv2-section-count">{s.items.length}</span>
+                    </h2>
+                )}
+                <div className="nv2-cards">{s.items.map(renderCard)}</div>
+            </div>
+        ));
+    };
+
+    const colorDots = (extraClass = "") =>
+        usedColors.length > 0 &&
+        (view === "all" || view === "pinned") && (
+            <div className={`nv2-color-filter ${extraClass}`} role="group" aria-label="Filter by colour">
+                {usedColors.map((c) => {
+                    const active = sameColor(colorFilter, c.code);
+                    return (
+                        <button
+                            key={c.code}
+                            type="button"
+                            className={`nv2-color-dot ${active ? "active" : ""}`}
+                            aria-pressed={active}
+                            aria-label={`${c.name} notes`}
+                            title={`${c.name} notes`}
+                            onClick={() => setColorFilter(active ? null : c.code)}
+                        >
+                            <span style={{ backgroundColor: c.code }} />
+                        </button>
+                    );
+                })}
+            </div>
+        );
+
+    const searchBox = (
+        <div className="nv2-search">
+            <Search className="nv2-search-icon" aria-hidden="true" />
+            <input
+                type="search"
+                className="nv2-search-input notesv2-search"
+                placeholder={view === "all" ? "Search notes" : `Search ${VIEWS[view].label.toLowerCase()}`}
+                aria-label="Search notes"
+                value={query}
+                enterKeyHint="search"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape") setQuery("");
+                }}
+            />
+            {query && (
+                <button type="button" className="nv2-search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+                    <XLg aria-hidden="true" />
+                </button>
+            )}
+        </div>
+    );
+
+    const remindersView = (
+        <RemindersView
+            reminders={reminders}
+            status={remState}
+            onRetry={fetchReminders}
+            past={past}
+            onLoadPast={fetchPast}
+            now={now}
+            compact={isCompact}
+            push={push}
+            onAdd={() => openReminderSheet({})}
+            onDone={doneReminder}
+            onSnooze={snoozeReminder}
+            onEdit={(r) => openReminderSheet({ reminder: r })}
+            onDelete={deleteReminder}
+            onOpenNote={(id) => openNoteById(id)}
+        />
+    );
+
+    const listPane = (
+        <section className="nv2-list-pane" aria-label={VIEWS[view].label}>
+            {isCompact && (
+                <div className="nv2-seg nv2-tabs" role="tablist" aria-label="Notes or reminders">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={view !== "reminders"}
+                        className={`nv2-seg-btn ${view !== "reminders" ? "active" : ""}`}
+                        onClick={() => selectView(lastNotesView.current)}
+                    >
+                        <Journals aria-hidden="true" /> Notes
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={view === "reminders"}
+                        className={`nv2-seg-btn ${view === "reminders" ? "active" : ""}`}
+                        onClick={() => selectView("reminders")}
+                    >
+                        <Bell aria-hidden="true" /> Reminders
+                        {reminders.length > 0 && <span className="nv2-seg-badge">{reminders.length}</span>}
+                    </button>
+                </div>
+            )}
+
+            {view === "reminders" ? (
+                remindersView
+            ) : (
+                <>
+                    {!isCompact && (
+                        <div className="nv2-pane-head">
+                            <div>
+                                <h1 className="nv2-pane-title">{VIEWS[view].label}</h1>
+                                <p className="nv2-pane-sub">
+                                    {listState.loading && !source.length
+                                        ? "Loading…"
+                                        : query.trim() || colorApplies
+                                            ? `${plural(visible.length, "note")} found`
+                                            : plural(source.filter((n) => view !== "pinned" || n.pinned).length, "note")}
+                                </p>
+                            </div>
+                            {(view === "all" || view === "pinned") && (
+                                <button type="button" className="nv2-icon-btn" onClick={handleNewNote} aria-label="New note" title="New note">
+                                    <PencilSquare aria-hidden="true" />
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    <div className="nv2-search-wrap">{searchBox}</div>
+                    {isCompact && (
+                        <div className="nv2-chips" role="group" aria-label="Show">
+                            {NOTE_VIEWS.map((v) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    className={`nv2-chip ${view === v ? "active" : ""}`}
+                                    aria-pressed={view === v}
+                                    onClick={() => selectView(v)}
+                                >
+                                    {v === "all" ? "All" : v === "shared" ? "Shared" : VIEWS[v].label}
+                                    {counts[v] != null && counts[v] > 0 && <span className="nv2-chip-count">{counts[v]}</span>}
+                                </button>
+                            ))}
+                            {colorDots("in-chips")}
+                        </div>
+                    )}
+                    {listState.error && source.length > 0 && (
+                        <div className="nv2-error" role="alert">
+                            <span>{listState.error}</span>
+                            <button type="button" className="nv2-btn" onClick={view === "archived" ? fetchArchived : view === "shared" ? fetchShared : fetchNotes}>
+                                Retry
+                            </button>
+                        </div>
+                    )}
+                    <div className="nv2-list-body notesv2-list">{renderNotesList()}</div>
+                </>
+            )}
+        </section>
+    );
+
+    const detailPane = (
+        <section className="nv2-detail-pane notesv2-detail" aria-label={openMeta ? "Note" : "No note open"}>
+            {openMeta ? (
+                <NotesV2Detailed
+                    key={openMeta.key}
+                    note={openMeta}
+                    compact={isCompact}
+                    onBack={closeOpenNote}
+                    now={now}
+                    save={saveInfo[openMeta.key]}
+                    onRetrySave={retrySave}
+                    onEdit={(fields) => handleEdit(openMeta.key, fields)}
+                    onLoaded={(fields) => handleLoaded(openMeta.key, fields)}
+                    flushSave={flushSave}
+                    onServerContent={({ title, content }) => {
+                        lastSaved.current[openMeta.key] = { title, content, saved: true };
+                        if (openMeta._id) updateNoteEverywhere(openMeta._id, { content, updatedAt: new Date().toISOString() });
+                    }}
+                    reminders={(openMeta._id && byNote[openMeta._id]) || []}
+                    onRemind={() => openReminderSheet({ note: { _id: openMeta._id, title: openMeta.title } })}
+                    onEditReminder={(r) => openReminderSheet({ reminder: r, note: { _id: openMeta._id, title: openMeta.title } })}
+                    onTogglePin={() => togglePin(openMeta)}
+                    onColor={(code) => setColor(openMeta, code)}
+                    onArchive={() => archiveNote(findLoaded(openMeta._id) || openMeta)}
+                    onUnarchive={() => unarchiveNote(findLoaded(openMeta._id) || openMeta)}
+                    onDelete={() => setConfirmDelete(findLoaded(openMeta._id) || openMeta)}
+                    onToast={showToast}
+                    setLoading={setLoading}
+                />
+            ) : (
+                !isCompact && (
+                    <div className="nv2-empty nv2-detail-empty">
+                        <div className="nv2-empty-art" aria-hidden="true">
+                            <PencilSquare size={28} />
+                        </div>
+                        <h2>{notes.length ? "Pick a note" : "Your notes live here"}</h2>
+                        <p>{notes.length ? "Choose a note on the left, or start a new one." : "Start your first note — it saves as you type."}</p>
+                        <button type="button" className="nv2-btn primary" onClick={handleNewNote}>
+                            <Plus size={20} aria-hidden="true" /> New note
+                        </button>
+                    </div>
+                )
+            )}
+        </section>
+    );
+
+    const sheetNoteId = reminderSheet.note && reminderSheet.note._id;
+    const confirmLinked = confirmDelete ? (byNote[confirmDelete._id] || []).length : 0;
 
     return (
         <div
-            className={`notesv2-page${isCompact ? ` notesv2-compact notesv2-compact--${mobileView}` : ""}`}
+            className={`notesv2-page nv2 ${isCompact ? `notesv2-compact notesv2-compact--${mobileView}` : "nv2-wide"}`}
             style={navHeight ? { "--notesv2-nav-h": `${navHeight}px` } : undefined}
         >
             {/* The floating chat button would sit on top of the note text on a phone; it stays on the list view. */}
             <ChatPage reload={fetchNotes} hideLauncher={isCompact && mobileView === "note"} />
 
-            <Header page="notes" fetchNotes={fetchNotes} user={user} loading={loading} />
-            <Notification alert={alert} setAlert={setAlert} />
+            <Header page="notes" fetchNotes={reloadAll} user={user} loading={busy > 0} />
 
-            <Grid container spacing={2} style={{ padding: 10 }}>
-                {showList && (
-                    <Grid item xs={12} md={4}>
-                        <Paper
-                            className="notesv2-list"
-                            style={{
-                                padding: 1,
-                                height: isCompact ? "auto" : "80vh",
-                                overflowY: isCompact ? "visible" : "auto",
-                                backgroundColor: "#1e1e1e",
-                                color: "#e8eaed"
-                            }}
-                        >
-                            <div className="d-flex justify-content-between align-items-center mb-2">
-                                <h5>Your Notes</h5>
-                                <Button className="notesv2-new-btn" variant="primary" size="sm" onClick={handleNewNote}>
-                                    + New
-                                </Button>
+            <div className="nv2-shell">
+                {!isCompact && (
+                    <nav className="nv2-rail" aria-label="Notes">
+                        <button type="button" className="nv2-new-btn" onClick={handleNewNote}>
+                            <PencilSquare aria-hidden="true" />
+                            <span className="nv2-rail-label">New note</span>
+                        </button>
+                        <ul className="nv2-nav">
+                            {Object.entries(VIEWS).map(([id, v]) => {
+                                const Icon = v.icon;
+                                const count = counts[id];
+                                return (
+                                    <li key={id}>
+                                        <button
+                                            type="button"
+                                            className={`nv2-nav-item ${view === id ? "active" : ""}`}
+                                            aria-current={view === id ? "page" : undefined}
+                                            title={v.label}
+                                            onClick={() => selectView(id)}
+                                        >
+                                            <Icon aria-hidden="true" className="nv2-nav-icon" />
+                                            <span className="nv2-rail-label">{v.label}</span>
+                                            {count != null && count > 0 && <span className="nv2-nav-count">{count}</span>}
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        {usedColors.length > 0 && noteView && (view === "all" || view === "pinned") && (
+                            <div className="nv2-rail-section">
+                                <p className="nv2-rail-heading nv2-rail-label">Colours</p>
+                                {colorDots()}
                             </div>
-                            <input
-                                type="text"
-                                className="form-control mb-3 notesv2-search"
-                                placeholder="Search notes..."
-                                aria-label="Search notes"
-                                onChange={(e) => handleSearch(e.target.value)}
-                                style={{ backgroundColor: "#2b2b2b", color: "#e8eaed", border: "none" }}
-                            />
-
-
-                            <p>PINNED</p>
-                            {notes
-                                .filter((v) => v.pinned && v.view && (!filteredNoteIds || filteredNoteIds.includes(v._id)))
-                                .map((note) => (
-                                <NotesV2LeftCard
-                                    key={note._id}
-                                    note={note}
-                                    selectedNote={selectedNote}
-                                    handleNoteClick={handleNoteClick}
-                                    fetchNotes={fetchNotes}
-                                    setLoading={setLoading}
-                                    setNotes={setNotes}
-                                    inlineActions={isCompact || noHover}
-                                />
-                            ))}
-
-                            <p>OTHERS</p>
-                            {notes
-                                .filter((v) => !v.pinned && v.view && (!filteredNoteIds || filteredNoteIds.includes(v._id)))
-                                .map((note) => (
-                                <NotesV2LeftCard
-                                    key={note._id}
-                                    note={note}
-                                    selectedNote={selectedNote}
-                                    handleNoteClick={handleNoteClick}
-                                    fetchNotes={fetchNotes}
-                                    setLoading={setLoading}
-                                    setNotes={setNotes}
-                                    inlineActions={isCompact || noHover}
-                                />
-                            ))}
-                        </Paper>
-                    </Grid>
+                        )}
+                    </nav>
                 )}
+                {showList && listPane}
+                {showDetail && detailPane}
+            </div>
 
-                {showDetail && (
-                    <Grid item xs={12} md={8}>
-                        <Paper
-                            className="notesv2-detail"
-                            style={{
-                                padding: isCompact ? "12px 10px" : 16,
-                                height: isCompact ? "auto" : "80vh",
-                                backgroundColor: "#1e1e1e",
-                                color: "#e8eaed",
-                                display: "flex",
-                                flexDirection: "column",
+            {isCompact && mobileView === "list" && (
+                <button
+                    type="button"
+                    className="nv2-fab"
+                    onClick={view === "reminders" ? () => openReminderSheet({}) : handleNewNote}
+                    aria-label={view === "reminders" ? "New reminder" : "New note"}
+                    title={view === "reminders" ? "New reminder" : "New note"}
+                >
+                    <Plus aria-hidden="true" />
+                </button>
+            )}
+
+            <ReminderSheet
+                open={reminderSheet.open}
+                reminder={reminderSheet.reminder}
+                note={reminderSheet.reminder ? null : reminderSheet.note}
+                noteReminders={sheetNoteId ? byNote[sheetNoteId] || [] : []}
+                onClose={() => setReminderSheet((s) => ({ ...s, open: false }))}
+                onSubmit={submitReminder}
+                onEditOther={(r) => setReminderSheet({ open: true, reminder: r, note: reminderSheet.note })}
+                onDeleteOther={deleteReminder}
+            />
+
+            <ColorPopover
+                anchorEl={colorTarget && colorTarget.el}
+                onClose={() => setColorTarget(null)}
+                value={colorTarget && colorTarget.note.color}
+                onPick={(code) => colorTarget && setColor(colorTarget.note, code)}
+            />
+
+            <Sheet
+                open={!!confirmDelete}
+                onClose={() => setConfirmDelete(null)}
+                busy={deleting}
+                title="Delete this note?"
+                footer={
+                    <>
+                        <button type="button" className="nv2-sheet-btn" onClick={() => setConfirmDelete(null)} disabled={deleting}>
+                            Cancel
+                        </button>
+                        <button type="button" className="nv2-sheet-btn danger" onClick={() => deleteNote(confirmDelete)} disabled={deleting}>
+                            {deleting ? "Deleting…" : "Delete"}
+                        </button>
+                    </>
+                }
+            >
+                {confirmDelete && (
+                    <p className="nv2-confirm-text">
+                        “{noteTitle(confirmDelete)}” and its version history will be deleted for good
+                        {confirmLinked ? `, along with its ${plural(confirmLinked, "reminder")}` : ""}. This can't be undone.
+                    </p>
+                )}
+            </Sheet>
+
+            <Snackbar
+                key={toast && toast.id}
+                open={!!toast}
+                autoHideDuration={toast && toast.action ? 6000 : 3500}
+                onClose={(e, reason) => {
+                    if (reason !== "clickaway") setToast(null);
+                }}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+                className={`nv2-toast-wrap ${isCompact && mobileView === "list" ? "above-fab" : ""}`}
+                ContentProps={{ className: `nv2-toast ${toast && toast.type === "error" ? "error" : ""}` }}
+                message={toast && toast.message}
+                action={
+                    toast && toast.action ? (
+                        <button
+                            type="button"
+                            className="nv2-toast-action"
+                            onClick={() => {
+                                const run = toast.action.run;
+                                setToast(null);
+                                run();
                             }}
                         >
-                            {selectedNote && (
-                                <NotesV2Detailed
-                                    key={selectedNote._id || "new"}
-                                    id={selectedNote._id || null}
-                                    changeEditor={changeEditor}
-                                    changeTitle={changeTitle}
-                                    editorRef={editorRef}
-                                    setLoading={setLoading}
-                                    compact={isCompact}
-                                    onBack={closeDetail}
-                                />
-                            )}
-
-                        </Paper>
-                    </Grid>
-                )}
-            </Grid>
+                            {toast.action.label}
+                        </button>
+                    ) : null
+                }
+            />
         </div>
     );
 };

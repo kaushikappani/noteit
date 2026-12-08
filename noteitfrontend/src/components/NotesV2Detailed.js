@@ -1,186 +1,539 @@
-import { Button } from '@mui/material';
-import axios from 'axios';
-import React, { useEffect, useRef, useState } from 'react'
-import { Form } from 'react-bootstrap';
-import SunEditor from 'suneditor-react';
-import 'suneditor/dist/css/suneditor.min.css';
-import Notification from './Notification';
-import GeminiLogo from './GeminiLogo';
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import axios from "axios";
+import SunEditor from "suneditor-react";
+import "suneditor/dist/css/suneditor.min.css";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
+import {
+    Archive,
+    ArrowLeft,
+    Bell,
+    BellFill,
+    BoxArrowUp,
+    CheckLg,
+    ClockHistory,
+    ExclamationCircle,
+    Palette,
+    PeopleFill,
+    PersonPlus,
+    PinAngle,
+    PinAngleFill,
+    Stars,
+    ThreeDotsVertical,
+    Trash,
+} from "react-bootstrap-icons";
+import GeminiLogo from "./GeminiLogo";
+import ColorPopover from "./notesv2/ColorPopover";
+import ShareSheet from "./notesv2/ShareSheet";
+import HistorySheet from "./notesv2/HistorySheet";
+import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor } from "./notesv2/noteUtils";
+import { formatWhen } from "./notesv2/reminderUtils";
 
-const NotesV2Detailed = (props) => {
-    const editorOptions = {
-        height: 200,
-        buttonList: [
-            ["bold", "underline", "italic", "fontSize"],
-            ["fontColor", "hiliteColor"],
-            ["align", "horizontalRule", "list"],
-            ["table", "link"],
+const editorOptions = {
+    buttonList: [
+        ["bold", "underline", "italic", "fontSize"],
+        ["fontColor", "hiliteColor"],
+        ["align", "horizontalRule", "list"],
+        ["table", "link"],
+    ],
+    fontSize: [12, 13, 14, 16, 18, 20],
+    // SunEditor's own sticky toolbar pins at top:0, under the fixed navbar; NotesV2.css makes
+    // the toolbar stick below the navbar (phones) or at the top of the editor pane (desktop).
+    stickyToolbar: -1,
+    colorList: [
+        [
+            "#828282", "#FF5400", "#676464", "#F1F2F4",
+            "#FF9B00", "#F00", "#fa6e30", "#000",
+            "rgba(255, 153, 0, 0.1)", "#FF6600", "#0099FF",
+            "#74CC6D", "#FF9900", "#CCCCCC",
         ],
-        fontSize: [12, 13, 14, 16, 18, 20],
-        // SunEditor's own sticky toolbar pins at top:0, under the fixed navbar; on phones
-        // NotesV2.css makes it stick below the navbar with CSS instead.
-        stickyToolbar: -1,
-        colorList: [
-            [
-                "#828282", "#FF5400", "#676464", "#F1F2F4",
-                "#FF9B00", "#F00", "#fa6e30", "#000",
-                "rgba(255, 153, 0, 0.1)", "#FF6600", "#0099FF",
-                "#74CC6D", "#FF9900", "#CCCCCC"
-            ]
-        ],
-        defaultStyle: "font-size: 18px;"
-    };
+    ],
+    defaultStyle: "font-size: 17px;",
+    placeholder: "Start writing…",
+    resizingBar: false,
+};
 
-    const [selectedNote, setSelectedNote] = useState(null);
-    const [aiLoading, setAiLoading] = useState(false);
+/** Grow a textarea with its text (the title wraps instead of scrolling sideways). */
+const fitHeight = (el) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+};
 
-    const [alert, setAlert] = useState({
-        open: false,
-        type: "",
-        message: "",
-    });
-
-    const fetchData = async (noteHistory) => {
-        if (!props.id) return;
-        try {
-            const config = { withCredentials: true };
-            props.setLoading(true);
-            const { data } = await axios.get(`/api/notes/${props.id}/${noteHistory}`, config);
-            setSelectedNote(data.note);
-        } catch (e) {
-            console.error("Failed to fetch note:", e);
-        } finally {
-            props.setLoading(false);
-        }
-    };
-    const generateAiSummary = async () => {
-        try {
-            const config = {
-                withCredentials: true,
-            };
-            setAiLoading(true);
-            //eslint-disable-next-line
-            const { data } = await axios.get(`api/notes/${props.id}/genai/summary`, config);
-            setAiLoading(false);
-            setAlert({
-                open: true,
-                type: "success",
-                message: data.message,
-            });
-            fetchData("h0");
-        } catch (e) {
-            console.log("failed");
-            setAlert({
-                open: true,
-                type: "warning",
-                message: e.response ? e.response.data.message : e.message,
-            });
-            setAiLoading(false);
-        }
+const SaveStatus = ({ save, onRetry }) => {
+    if (!save) return null;
+    if (save.status === "pending" || save.status === "saving") {
+        return (
+            <span className="nv2-save saving" aria-live="polite">
+                <span className="nv2-dot-pulse" aria-hidden="true" /> Saving…
+            </span>
+        );
     }
+    if (save.status === "saved") {
+        return (
+            <span className="nv2-save saved" aria-live="polite">
+                <CheckLg aria-hidden="true" /> Saved
+            </span>
+        );
+    }
+    if (save.status === "error") {
+        return (
+            <span className="nv2-save error" role="alert">
+                <ExclamationCircle aria-hidden="true" /> {save.error || "Couldn't save"}
+                <button type="button" className="nv2-link-btn" onClick={onRetry}>
+                    Retry
+                </button>
+            </span>
+        );
+    }
+    return null;
+};
 
+/**
+ * The open note: title, actions, the note's reminders and the SunEditor. The page keys this
+ * component by the opened note, so it mounts once per opening; it loads the full text itself
+ * (the list API truncates content) and reports edits with onEdit({ title, content }) — the page
+ * owns saving.
+ */
+const NotesV2Detailed = ({
+    note,
+    compact,
+    onBack,
+    save,
+    onRetrySave,
+    onEdit,
+    onLoaded,
+    flushSave,
+    onServerContent,
+    reminders = [],
+    onRemind,
+    onEditReminder,
+    onTogglePin,
+    onColor,
+    onArchive,
+    onUnarchive,
+    onDelete,
+    onToast,
+    setLoading,
+    now,
+}) => {
+    const id = note._id;
+    const readOnly = note.edit === false;
+    const [loadState, setLoadState] = useState(id ? "loading" : "ready");
+    const [loadError, setLoadError] = useState(null);
+    const [initialContent, setInitialContent] = useState("");
+    const [title, setTitle] = useState(note.title || "");
+    const [owner, setOwner] = useState(null);
+    const [aiLoading, setAiLoading] = useState(false);
+    const [menuEl, setMenuEl] = useState(null);
+    const [colorEl, setColorEl] = useState(null);
+    const [shareOpen, setShareOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
+
+    const titleRef = useRef(note.title || "");
+    const contentRef = useRef("");
+    const instRef = useRef(null);
+    const settingRef = useRef(false);
+    const titleEl = useRef(null);
+    const handlers = useRef({});
+
+    const emit = () => onEdit({ title: titleRef.current, content: contentRef.current });
+    const loadStateRef = useRef(loadState);
+    loadStateRef.current = loadState;
+
+    /**
+     * SunEditor reports typing ~400ms late (its undo-stack delay), so text typed just before
+     * leaving the note would be lost: read the editor itself whenever we're about to leave.
+     */
+    const syncFromEditor = () => {
+        const inst = instRef.current;
+        if (!inst || readOnly || loadStateRef.current !== "ready") return;
+        try {
+            const html = inst.getContents(true);
+            if (html !== contentRef.current) {
+                contentRef.current = html;
+                handlers.current.emit();
+            }
+        } catch (e) {
+            // editor already torn down
+        }
+    };
+
+    // SunEditor binds its callbacks once, at creation: route them through a ref so they always
+    // see the current props.
+    handlers.current = {
+        emit,
+        change: (html) => {
+            if (settingRef.current || readOnly) return;
+            contentRef.current = html;
+            emit();
+        },
+        load: () => {
+            const inst = instRef.current;
+            if (!inst) return;
+            // Baseline = the editor's normalised HTML, so opening a note never counts as an edit.
+            contentRef.current = inst.getContents(true);
+            onLoaded({ title: titleRef.current, content: contentRef.current });
+        },
+    };
+
+    const load = async () => {
+        if (!id) return;
+        setLoadState("loading");
+        setLoadError(null);
+        setLoading && setLoading(true);
+        try {
+            await flushSave(); // a save still on its way for this note must land before reading it back
+            const { data } = await axios.get(`/api/notes/${id}/h0`, { withCredentials: true });
+            const n = data.note || {};
+            titleRef.current = n.title || "";
+            contentRef.current = n.content || "";
+            setTitle(n.title || "");
+            setInitialContent(n.content || "");
+            setOwner(data.user && data.user.email ? data.user : null);
+            setLoadState("ready");
+        } catch (e) {
+            setLoadError(errorMessage(e, "Couldn't open this note."));
+            setLoadState("error");
+        } finally {
+            setLoading && setLoading(false);
+        }
+    };
 
     useEffect(() => {
-        fetchData("h0");
-    }, [props.id]);
+        load();
+        // mounts once per opened note (the page keys this component)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-    const aiSummaryButton = (
-        <Button
-            variant="contained"
-            size="small"
-            onClick={() => generateAiSummary()}
-            sx={{
-                borderRadius: '999px',
-                background: 'linear-gradient(90deg, #00c6ff 0%, #0072ff 100%)',
-                color: '#fff',
-                fontWeight: 'bold',
-                textTransform: 'none',
-                fontSize: '0.8rem',
-                padding: '6px 16px',
-                boxShadow: '0 0 8px rgba(0, 114, 255, 0.6)',
-                transition: 'all 0.3s ease-in-out',
-                flexShrink: 0,
-                ...(props.compact && { minHeight: 44, fontSize: '0.9rem' }),
-                '&:hover': {
-                    background: 'linear-gradient(90deg, #0072ff 0%, #00c6ff 100%)',
-                    boxShadow: '0 0 12px rgba(0, 114, 255, 0.9)',
-                },
-            }}
-        >
-            AI Summary
-        </Button>
-    );
+    useEffect(() => {
+        // A new note starts in its title.
+        if (!id && !compact && titleEl.current) titleEl.current.focus();
+        if (!id && compact && titleEl.current) titleEl.current.focus({ preventScroll: true });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useLayoutEffect(() => {
+        fitHeight(titleEl.current);
+    }, [title, loadState, compact]);
+
+    useEffect(() => {
+        const onResize = () => fitHeight(titleEl.current);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
+
+    // Leaving the note (back, another note, another page) or the tab: hand over the last keystrokes.
+    // A layout-effect cleanup runs before SunEditor (a child) destroys itself.
+    const syncRef = useRef(syncFromEditor);
+    syncRef.current = syncFromEditor;
+    const flushRef = useRef(flushSave);
+    flushRef.current = flushSave;
+    useLayoutEffect(() => {
+        const leave = () => {
+            syncRef.current();
+            flushRef.current(); // the tab may be frozen before the save's timer runs
+        };
+        const onVisibility = () => {
+            if (document.visibilityState === "hidden") leave();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        window.addEventListener("pagehide", leave);
+        return () => {
+            document.removeEventListener("visibilitychange", onVisibility);
+            window.removeEventListener("pagehide", leave);
+            syncRef.current();
+        };
+    }, []);
+
+    /** Put HTML into the editor. asEdit: it's the user's change (restore) and gets saved. */
+    const replaceContent = (html, asEdit) => {
+        const inst = instRef.current;
+        if (!inst) return;
+        settingRef.current = !asEdit;
+        try {
+            inst.setContents(html);
+        } finally {
+            settingRef.current = false;
+        }
+        contentRef.current = inst.getContents(true);
+        if (asEdit) emit();
+        else onLoaded({ title: titleRef.current, content: contentRef.current });
+    };
+
+    const generateAiSummary = async () => {
+        if (!id || aiLoading) return;
+        setAiLoading(true);
+        try {
+            syncFromEditor();
+            await flushSave(); // summarise what's on screen, not the last autosave
+            const { data } = await axios.get(`/api/notes/${id}/genai/summary`, { withCredentials: true });
+            const fresh = await axios.get(`/api/notes/${id}/h0`, { withCredentials: true });
+            const content = (fresh.data && fresh.data.note && fresh.data.note.content) || "";
+            replaceContent(content, false);
+            onServerContent({ title: titleRef.current, content });
+            onToast({ message: (data && data.message) || "AI summary added to the top of the note" });
+        } catch (e) {
+            onToast({ message: errorMessage(e, "Couldn't generate a summary."), type: "error" });
+        } finally {
+            setAiLoading(false);
+        }
+    };
+
+    const hasId = !!id;
+    const owned = !readOnly;
+    const metaTime = note.updatedAt ? `Edited ${editedLabel(note.updatedAt, now)}` : hasId ? "" : "New note";
+
+    // Action definitions shared by the desktop bar and the phone overflow menu.
+    const actions = {
+        pin: {
+            label: note.pinned ? "Unpin" : "Pin",
+            icon: note.pinned ? <PinAngleFill aria-hidden="true" /> : <PinAngle aria-hidden="true" />,
+            on: note.pinned,
+            show: owned && !note.archived,
+            run: () => onTogglePin(),
+        },
+        remind: {
+            label: reminders.length ? `Reminders (${reminders.length})` : "Remind me",
+            icon: reminders.length ? <BellFill aria-hidden="true" /> : <Bell aria-hidden="true" />,
+            on: reminders.length > 0,
+            show: true,
+            run: () => onRemind(),
+        },
+        color: {
+            label: `Colour: ${colorName(note.color)}`,
+            icon: <Palette aria-hidden="true" />,
+            show: owned,
+            run: (el) => setColorEl(el),
+        },
+        share: { label: "Share", icon: <PersonPlus aria-hidden="true" />, show: owned, run: () => setShareOpen(true) },
+        history: { label: "Version history", icon: <ClockHistory aria-hidden="true" />, show: true, run: () => setHistoryOpen(true) },
+        ai: { label: "AI summary", icon: <Stars aria-hidden="true" />, show: owned, run: () => generateAiSummary() },
+        archive: note.archived
+            ? { label: "Unarchive", icon: <BoxArrowUp aria-hidden="true" />, show: owned, run: () => onUnarchive() }
+            : { label: "Archive", icon: <Archive aria-hidden="true" />, show: owned, run: () => onArchive() },
+        del: { label: "Delete", icon: <Trash aria-hidden="true" />, show: owned, danger: true, run: () => onDelete() },
+    };
+    const disabled = !hasId || loadState !== "ready" || aiLoading;
+
+    const iconButton = (key, extraClass = "") => {
+        const a = actions[key];
+        if (!a.show) return null;
+        return (
+            <button
+                key={key}
+                type="button"
+                className={`nv2-icon-btn ${a.on ? "on" : ""} ${a.danger ? "danger" : ""} ${extraClass}`}
+                aria-label={a.label}
+                title={a.label}
+                aria-pressed={key === "pin" ? !!a.on : undefined}
+                disabled={disabled}
+                onClick={(e) => a.run(e.currentTarget)}
+            >
+                {a.icon}
+            </button>
+        );
+    };
+
+    const menuKeys = ["color", "share", "history", "ai", "archive", "del"].filter((k) => actions[k].show);
 
     return (
-        <>
-
- 
-        
-
-            <Form style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-                
-                <Notification alert={alert} setAlert={setAlert} />
-
-                {props.compact && (
-                    <div className="notesv2-detail-top">
-                        <Button
-                            className="notesv2-back-btn"
-                            variant="text"
-                            onClick={props.onBack}
-                            aria-label="Back to notes"
-                            sx={{ color: '#e8eaed', textTransform: 'none' }}
+        <div
+            className={`nv2-doc-wrap ${compact ? "compact" : ""} ${isDefaultColor(note.color) ? "" : "colored"}`}
+            style={isDefaultColor(note.color) ? undefined : { "--nv2-note": note.color }}
+        >
+            {compact ? (
+                <div className="nv2-appbar">
+                    <button type="button" className="nv2-icon-btn nv2-back" onClick={onBack} aria-label="Back to notes">
+                        <ArrowLeft aria-hidden="true" />
+                    </button>
+                    <span className="nv2-appbar-spacer" />
+                    {iconButton("pin")}
+                    {iconButton("remind")}
+                    {menuKeys.length > 0 && (
+                        <button
+                            type="button"
+                            className="nv2-icon-btn"
+                            aria-label="More actions"
+                            aria-haspopup="menu"
+                            title="More"
+                            disabled={disabled}
+                            onClick={(e) => setMenuEl(e.currentTarget)}
                         >
-                            <span aria-hidden="true">←</span> Notes
-                        </Button>
-                        {aiSummaryButton}
+                            <ThreeDotsVertical aria-hidden="true" />
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <div className="nv2-editor-bar">
+                    <div className="nv2-editor-meta">
+                        {metaTime && (
+                            <span title={note.updatedAt ? fullDate(note.updatedAt) : undefined}>{metaTime}</span>
+                        )}
+                        <SaveStatus save={save} onRetry={onRetrySave} />
+                    </div>
+                    <div className="nv2-editor-actions" role="toolbar" aria-label="Note actions">
+                        {iconButton("pin")}
+                        {iconButton("remind")}
+                        {iconButton("color")}
+                        {iconButton("share")}
+                        {iconButton("history")}
+                        {actions.ai.show && (
+                            <button type="button" className="nv2-ai-btn" onClick={generateAiSummary} disabled={disabled} title="Add an AI summary to the top of the note">
+                                <Stars aria-hidden="true" /> {aiLoading ? "Summarising…" : "AI summary"}
+                            </button>
+                        )}
+                        {iconButton("archive")}
+                        {iconButton("del")}
+                    </div>
+                </div>
+            )}
+
+            <div className="nv2-doc">
+                {compact && (metaTime || save) && (
+                    <div className="nv2-editor-meta">
+                        {metaTime && <span>{metaTime}</span>}
+                        <SaveStatus save={save} onRetry={onRetrySave} />
                     </div>
                 )}
 
-                <Form.Group controlId="noteTitle" className="mb-3">
-                    <div className="d-flex align-items-center gap-2">
-                        <Form.Control
-                            type="text"
-                            className="notesv2-title"
-                            placeholder="Title"
-                            value={selectedNote?.title || ""}
-                            onChange={(e) => {
-                                setSelectedNote(prev => ({ ...prev, title: e.target.value }));
-                                props.changeTitle(e.target.value);
-                            }}
-                            style={{
-                                backgroundColor: "#202124",
-                                color: "#e8eaed",
-                                borderColor: "#c7dee5",
-                                flex: 1,
-                                minWidth: 0,
-                            }}
-                        />
-                        {!props.compact && aiSummaryButton}
+                {readOnly && (
+                    <div className="nv2-banner" role="note">
+                        <PeopleFill aria-hidden="true" />
+                        <span>
+                            Shared with you{owner ? ` by ${owner.name || owner.email}` : ""} · read-only
+                        </span>
                     </div>
-                </Form.Group>
+                )}
+                {note.archived && owned && (
+                    <div className="nv2-banner" role="note">
+                        <Archive aria-hidden="true" />
+                        <span>This note is archived.</span>
+                        <button type="button" className="nv2-link-btn" onClick={() => onUnarchive()} disabled={disabled}>
+                            Unarchive
+                        </button>
+                    </div>
+                )}
 
-                <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                    <GeminiLogo aiLoading={aiLoading} />
-                    {/* other content */}
-                {/* Phones: the editor grows with the note and the page scrolls (see NotesV2.css). */}
-                <div className="notesv2-editor" style={{ flex: 1, overflowY: props.compact ? "visible" : "auto", minHeight: 0 }}>
-                    <SunEditor
-                        disable={false}
-                        hideToolbar={false}
-                        height={props.compact ? "auto" : "100%"}
-                        setContents={selectedNote?.content || ""}
-                        ref={props.editorRef}
-                        onChange={(content) => {
-                            setSelectedNote(prev => ({ ...prev, content }));
-                            props.changeEditor(content);
-                        }}
-                        setOptions={editorOptions}
-                    />
+                <textarea
+                    ref={titleEl}
+                    className="nv2-title-input"
+                    rows={1}
+                    placeholder="Title"
+                    aria-label="Title"
+                    value={title}
+                    readOnly={readOnly || loadState === "error"}
+                    maxLength={300}
+                    onChange={(e) => {
+                        const value = e.target.value.replace(/\n/g, " ");
+                        setTitle(value);
+                        titleRef.current = value;
+                        if (loadState === "ready" && !readOnly) emit();
+                    }}
+                    onKeyDown={(e) => {
+                        // Enter moves on to the text instead of adding a line (or submitting anything).
+                        if (e.key === "Enter") {
+                            e.preventDefault();
+                            const inst = instRef.current;
+                            if (inst && inst.core) inst.core.focus();
+                        }
+                    }}
+                />
+
+                {reminders.length > 0 && (
+                    <div className="nv2-doc-chips">
+                        {reminders.slice(0, 3).map((r) => (
+                            <button key={r._id} type="button" className="nv2-bell-chip" onClick={() => onEditReminder(r)} title="Edit reminder">
+                                <BellFill aria-hidden="true" />
+                                {formatWhen(r.date, now)}
+                            </button>
+                        ))}
+                        {reminders.length > 3 && (
+                            <button type="button" className="nv2-bell-chip more" onClick={() => onRemind()}>
+                                +{reminders.length - 3} more
+                            </button>
+                        )}
                     </div>
-                    
+                )}
+
+                <div className="nv2-editor-area">
+                    <GeminiLogo aiLoading={aiLoading} />
+                    {loadState === "loading" && (
+                        <div className="nv2-doc-skeleton" aria-label="Loading note">
+                            <span className="nv2-skel bar" />
+                            <span className="nv2-skel line" style={{ width: "92%" }} />
+                            <span className="nv2-skel line" style={{ width: "84%" }} />
+                            <span className="nv2-skel line" style={{ width: "60%" }} />
+                        </div>
+                    )}
+                    {loadState === "error" && (
+                        <div className="nv2-error" role="alert">
+                            <span>{loadError}</span>
+                            <button type="button" className="nv2-btn" onClick={load}>
+                                Retry
+                            </button>
+                        </div>
+                    )}
+                    {loadState === "ready" && (
+                        <div className={`notesv2-editor nv2-editor ${readOnly ? "read-only" : ""}`}>
+                            <SunEditor
+                                defaultValue={initialContent}
+                                height="auto"
+                                setOptions={editorOptions}
+                                readOnly={readOnly}
+                                hideToolbar={readOnly}
+                                getSunEditorInstance={(inst) => {
+                                    instRef.current = inst;
+                                }}
+                                onLoad={() => handlers.current.load()}
+                                onChange={(html) => handlers.current.change(html)}
+                            />
+                        </div>
+                    )}
+                </div>
+
             </div>
-                </Form>
-            </>
+
+            <Menu
+                anchorEl={menuEl}
+                open={!!menuEl}
+                onClose={() => setMenuEl(null)}
+                PaperProps={{ className: "nv2-menu" }}
+                anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+                transformOrigin={{ vertical: "top", horizontal: "right" }}
+            >
+                {menuKeys.map((k) => (
+                    <MenuItem
+                        key={k}
+                        className={actions[k].danger ? "nv2-menu-danger" : ""}
+                        onClick={() => {
+                            const anchor = menuEl;
+                            setMenuEl(null);
+                            actions[k].run(anchor);
+                        }}
+                    >
+                        <span className="nv2-menu-icon">{actions[k].icon}</span>
+                        {actions[k].label}
+                    </MenuItem>
+                ))}
+            </Menu>
+
+            <ColorPopover anchorEl={colorEl} onClose={() => setColorEl(null)} value={note.color} onPick={(code) => onColor(code)} />
+            {hasId && <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} note={{ _id: id, title: title || note.title }} onToast={onToast} />}
+            {hasId && (
+                <HistorySheet
+                    open={historyOpen}
+                    onClose={() => setHistoryOpen(false)}
+                    noteId={id}
+                    readOnly={readOnly}
+                    currentContent={contentRef.current}
+                    onRestore={(html) => {
+                        replaceContent(html, true);
+                        onToast({ message: "Version restored" });
+                    }}
+                />
+            )}
+        </div>
     );
 };
 
