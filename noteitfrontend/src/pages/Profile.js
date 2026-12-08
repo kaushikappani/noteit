@@ -6,6 +6,7 @@ import Header from '../components/Header'
 import Loading from '../components/Loading';
 import Mainscreen from '../components/Mainscreen';
 import SessionsCard from '../components/SessionsCard';
+import GmailLinkCard from '../components/GmailLinkCard';
 import { CheckCircleFill,XCircleFill } from 'react-bootstrap-icons';
 import "./profile.css"
 
@@ -225,6 +226,7 @@ const Profile = () => {
                   </Form>
 
                   <SessionsCard />
+                  <GmailLinkCard />
                 </Col>
               </Row>
             </div>

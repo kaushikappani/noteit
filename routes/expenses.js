@@ -2,7 +2,9 @@ const express = require("express");
 const mongoose = require("mongoose");
 const moment = require("moment-timezone");
 const { protect } = require("../middleware/protect");
-const { Expenses } = require("../config/models");
+const { browserOnly } = require("../middleware/browserSession");
+const { Expenses, ExpenseDraft, GmailSeenMessage } = require("../config/models");
+const { validateExpenseInput } = require("../functions/validateExpense");
 const router = express.Router();
 
 // "Investments" is money set aside, not money spent: summaries report it separately.
@@ -85,11 +87,9 @@ router.route("/add").post(protect, async (req, res) => {
 
     // Without this, a cost or date Mongoose cannot cast rejected inside an
     // un-awaited async handler and the request hung until the client gave up.
-    if (cost === undefined || cost === null || cost === "" || !Number.isFinite(Number(cost))) {
-        return res.status(400).json({ message: "cost must be a number" });
-    }
-    if (date !== undefined && date !== null && date !== "" && Number.isNaN(new Date(date).getTime())) {
-        return res.status(400).json({ message: "date is not a valid date" });
+    const checked = validateExpenseInput({ cost, category, description, date });
+    if (checked.error) {
+        return res.status(400).json({ message: checked.error });
     }
 
     try {
@@ -230,6 +230,139 @@ router.route("/remove/:id").delete(protect, async (req, res) => {
 
     res.status(200).json({ message: "Deleted!" })
 })
+
+// ─── Gmail drafts ────────────────────────────────────────────────────────────
+// Website/app sessions only (not MCP), JSON bodies, no cross-site requests.
+
+const draftGuards = [protect, ...browserOnly];
+const LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const isObjectId = (id) => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id);
+
+const presentDraft = (d) => ({
+    _id: d._id,
+    cost: d.cost,
+    currency: d.currency,
+    category: d.category,
+    description: d.description,
+    merchant: d.merchant,
+    date: d.date,
+    transactionType: d.transactionType,
+    paymentMethod: d.paymentMethod,
+    paymentChannel: d.paymentChannel,
+    bankName: d.bankName,
+    cardId: d.cardId,
+    senderDomain: d.senderDomain,
+    extractionConfidence: d.extractionConfidence,
+    categoryConfidence: d.categoryConfidence,
+    needsReview: d.needsReview,
+    createdAt: d.createdAt,
+});
+
+const settle = (userId, sourceRef, outcome) =>
+    GmailSeenMessage.updateOne(
+        { user: userId, sourceRef },
+        { $set: { outcome, expiresAt: new Date(Date.now() + LEDGER_TTL_MS) } },
+        { upsert: true },
+    ).catch(() => {});
+
+// Put a claimed draft back when saving it failed, so the user can retry.
+const restoreDraft = (draft) => ExpenseDraft.create(draft.toObject()).catch(() => {});
+
+router.get("/drafts", draftGuards, async (req, res) => {
+    try {
+        const drafts = await ExpenseDraft.find({ user: req.user._id }).sort({ date: -1, createdAt: -1 }).limit(200).lean();
+        return res.status(200).json(drafts.map(presentDraft));
+    } catch (e) {
+        return res.status(500).json({ message: "Failed to load drafts" });
+    }
+});
+
+// Accept: optional edits { cost, category, description, date }, then the draft
+// becomes a real expense. Claiming with findOneAndDelete first means a double
+// tap, or an accept racing a decline, can only ever win once.
+router.post("/drafts/:id/accept", draftGuards, async (req, res) => {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ message: "Draft not found" });
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const edits = validateExpenseInput(
+        { cost: body.cost, category: body.category, description: body.description, date: body.date },
+        { strict: true, partial: true },
+    );
+    if (edits.error) return res.status(400).json({ message: edits.error });
+
+    let draft;
+    try {
+        draft = await ExpenseDraft.findOneAndDelete({ _id: req.params.id, user: req.user._id })
+            .select("+sourceRef +generation +embedding +modelVersion");
+    } catch (e) {
+        return res.status(500).json({ message: "Could not accept the draft" });
+    }
+    if (!draft) return res.status(404).json({ message: "Draft not found" });
+
+    const merged = {
+        cost: edits.value.cost !== undefined ? edits.value.cost : draft.cost,
+        category: edits.value.category !== undefined ? edits.value.category : draft.category,
+        description: edits.value.description !== undefined ? edits.value.description : draft.description,
+        date: edits.value.date !== undefined ? edits.value.date : draft.date.toISOString(),
+    };
+    const final = validateExpenseInput(merged, { strict: true });
+    if (final.error) {
+        await restoreDraft(draft);
+        return res.status(400).json({ message: final.error });
+    }
+
+    let expense;
+    try {
+        expense = await Expenses.create({
+            user: req.user._id,
+            cost: final.value.cost,
+            category: final.value.category,
+            description: final.value.description,
+            date: final.value.date,
+            source: "gmail",
+            sourceRef: draft.sourceRef,
+        });
+    } catch (e) {
+        if (e && e.code === 11000) {
+            // This email was already accepted (a concurrent request won).
+            await settle(req.user._id, draft.sourceRef, "accepted");
+            return res.status(200).json({ alreadyAccepted: true });
+        }
+        await restoreDraft(draft);
+        return res.status(500).json({ message: "Could not save the expense" });
+    }
+
+    await settle(req.user._id, draft.sourceRef, "accepted");
+    // Per-user learning: remember which category this user gives this merchant.
+    require("../services/gmailExpenses/personalMemory")
+        .remember(req.user._id, {
+            modelVersion: draft.modelVersion,
+            embedding: draft.embedding,
+            category: final.value.category,
+            merchant: draft.merchant,
+        })
+        .catch(() => {});
+
+    const saved = expense.toObject();
+    delete saved.user;
+    delete saved.sourceRef;
+    return res.status(201).json({ expense: saved });
+});
+
+// Decline: delete the draft; ?ignoreSender=1 also stops drafting from that sender.
+router.delete("/drafts/:id", draftGuards, async (req, res) => {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ message: "Draft not found" });
+    try {
+        const draft = await ExpenseDraft.findOneAndDelete({ _id: req.params.id, user: req.user._id }).select("+sourceRef");
+        if (!draft) return res.status(404).json({ message: "Draft not found" });
+        await settle(req.user._id, draft.sourceRef, "declined");
+        if (req.query.ignoreSender === "1" && draft.senderDomain) {
+            await require("../services/gmailExpenses/accounts").addIgnoredSender(req.user._id, draft.senderDomain);
+        }
+        return res.status(200).json({ declined: true });
+    } catch (e) {
+        return res.status(500).json({ message: "Could not decline the draft" });
+    }
+});
 
 router.route("/analysis").get(protect, async (req, res) => {
     try {

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Google's redirect carries a one-time OAuth code: never leak this URL as a referrer,
+         never index it, and load nothing third-party here (unlike index.html, which loads ads). -->
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#222222" />
+    <title>Linking Gmail · NoteIt</title>
+    <style>
+      html, body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #1c1c1c;
+        color: #eee;
+        font-family: Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+      .box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+      }
+      .spinner {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.18);
+        border-top-color: #8f86ff;
+        animation: spin 0.8s linear infinite;
+      }
+      p {
+        margin: 0;
+        font-size: 1rem;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner { animation-duration: 2.4s; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="box" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Linking your Gmail…</p>
+    </main>
+    <noscript><p style="text-align:center">Turn on JavaScript to finish linking your Gmail.</p></noscript>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var code = params.get('code');
+        var state = params.get('state');
+        var error = params.get('error');
+
+        // Take the one-time code out of the address bar and history straight away.
+        try {
+          window.history.replaceState(null, '', '/gmail-callback.html');
+        } catch (e) {}
+
+        var returnTo = '/expensetracker';
+        try {
+          var stored = window.sessionStorage.getItem('noteit.gmailReturnTo');
+          if (stored === '/profile' || stored === '/expensetracker') returnTo = stored;
+          window.sessionStorage.removeItem('noteit.gmailReturnTo');
+        } catch (e) {}
+
+        var KNOWN_CODES = ['invalid_state', 'scope_denied', 'no_refresh_token', 'mailbox_in_use', 'exchange_failed', 'disabled'];
+
+        function finish(query) {
+          window.location.replace(returnTo + query);
+        }
+
+        if (error || !code || !state) {
+          finish('?gmail=denied');
+          return;
+        }
+
+        fetch('/api/integrations/gmail/callback', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ code: code, state: state })
+        })
+          .then(function (res) {
+            if (res.ok) {
+              finish('?gmail=connected');
+              return;
+            }
+            return res
+              .json()
+              .catch(function () {
+                return null;
+              })
+              .then(function (json) {
+                var reason = json && KNOWN_CODES.indexOf(json.code) !== -1 ? json.code : 'error';
+                finish('?gmail=error&reason=' + reason);
+              });
+          })
+          .catch(function () {
+            finish('?gmail=error&reason=error');
+          });
+      })();
+    </script>
+  </body>
+</html>

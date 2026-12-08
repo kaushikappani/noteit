@@ -876,6 +876,364 @@
 .xp-rec-row.inactive { opacity: 0.55; }
 .xp-rec-amt { flex-direction: row; align-items: baseline; gap: 2px; }
 
+/* ─── Gmail link card (compact: one row once linked) ─── */
+.xp-page .xp-gmail { padding: 4px 8px 4px 12px; }
+
+.xp-page .xp-gmail-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xp-page .xp-gmail-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.xp-page .xp-gmail-toggle {
+  width: 100%;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xp-page .xp-gmail-toggle:focus-visible,
+.xp-page .xp-gmail-btn:focus-visible,
+.xp-page .xp-draft-main:focus-visible,
+.xp-page .xp-draft-btn:focus-visible,
+.xp-page .xp-toast-action:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
+}
+
+.xp-page .xp-gmail-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(122, 111, 240, 0.18);
+  color: #c3b5ff;
+}
+
+.xp-page .xp-gmail-icon.warn { background: rgba(251, 179, 21, 0.16); color: var(--xp-warning); }
+
+.xp-page .xp-gmail-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+.xp-page .xp-gmail-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-page .xp-gmail-title.wrap { white-space: normal; }
+
+.xp-page .xp-gmail-title.linked { display: flex; align-items: baseline; gap: 5px; }
+.xp-page .xp-gmail-label { flex: none; color: var(--xp-text-2); font-weight: 500; }
+.xp-page .xp-gmail-mailbox { display: flex; min-width: 0; }
+.xp-page .xp-gmail-local { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.xp-page .xp-gmail-domain { flex: none; }
+
+.xp-page .xp-gmail-sub {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--xp-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-page .xp-gmail-sub.wrap { white-space: normal; }
+
+.xp-page .xp-gmail-sub .xp-spinner {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+  margin-right: 2px;
+}
+
+.xp-page .xp-gmail-chev {
+  flex: none;
+  margin-left: 4px;
+  color: var(--xp-text-3);
+  transition: transform 0.2s ease;
+}
+
+.xp-page .xp-gmail-sub .xp-gmail-chev { vertical-align: -1px; }
+.xp-page .xp-gmail-chev.open { transform: rotate(180deg); }
+
+.xp-page .xp-gmail-btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--xp-border);
+  background: var(--xp-surface-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xp-page .xp-gmail-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.11); }
+.xp-page .xp-gmail-btn.primary { background: var(--xp-accent); border-color: transparent; color: #fff; }
+.xp-page .xp-gmail-btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.xp-page .xp-gmail-btn.wide { width: 100%; }
+.xp-page .xp-gmail-btn:disabled { opacity: 0.5; cursor: default; }
+
+.xp-page .xp-gmail-details { padding: 0 4px 10px 0; }
+
+.xp-page .xp-gmail-note {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--xp-text-2);
+  overflow-wrap: anywhere;
+}
+
+.xp-page .xp-gmail-note a { color: #9fb3ff; }
+.xp-page .xp-gmail-muted { color: var(--xp-text-3); margin: 0 4px 8px 0; }
+
+.xp-page .xp-gmail-error {
+  margin: 0 4px 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(220, 60, 61, 0.15);
+  color: var(--xp-bad);
+  font-size: 0.82rem;
+}
+
+/* ─── Drafts from Gmail (rows modelled on the transaction list) ─── */
+.xp-page .xp-drafts {
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.06) 100%);
+  border-color: rgba(122, 111, 240, 0.3);
+}
+
+.xp-page .xp-drafts .xp-card-head { margin-bottom: 6px; }
+
+.xp-page .xp-draft-list { display: flex; flex-direction: column; }
+
+.xp-page .xp-draft-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  transition: opacity 0.2s ease;
+}
+
+.xp-page .xp-draft-row:last-child { border-bottom: none; }
+.xp-page .xp-draft-row.busy { opacity: 0.55; }
+
+.xp-page .xp-draft-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xp-page .xp-draft-main:hover { background: var(--xp-surface); }
+
+.xp-page .xp-draft-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+.xp-page .xp-draft-title,
+.xp-page .xp-draft-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-page .xp-draft-title { font-size: 0.92rem; }
+.xp-page .xp-draft-meta { font-size: 0.74rem; color: var(--xp-text-3); }
+
+.xp-page .xp-draft-amt {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xp-page .xp-draft-check {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(251, 179, 21, 0.16);
+  color: var(--xp-warning);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.xp-page .xp-draft-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--xp-border);
+  background: var(--xp-surface-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xp-page .xp-draft-btn.accept {
+  color: var(--xp-good);
+  border-color: rgba(83, 197, 86, 0.35);
+  background: rgba(83, 197, 86, 0.12);
+}
+
+.xp-page .xp-draft-btn.accept:hover:not(:disabled) { background: rgba(83, 197, 86, 0.22); }
+.xp-page .xp-draft-btn.decline { color: var(--xp-text-2); }
+.xp-page .xp-draft-btn.decline:hover:not(:disabled) { background: rgba(220, 60, 61, 0.2); color: var(--xp-bad); }
+.xp-page .xp-draft-btn:disabled { opacity: 0.45; cursor: default; }
+.xp-page .xp-draft-btn-label { display: none; font-size: 0.82rem; font-weight: 600; }
+
+/* ─── Toast (Undo after a decline) — clear of the 📊 and + buttons on phones ─── */
+.xp-page .MuiPaper-root.xp-toast {
+  background: #34343a;
+  color: var(--xp-text);
+  border: 1px solid var(--xp-border);
+  border-radius: 12px !important; /* App.css squares every .MuiPaper-root with !important */
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font-family: inherit;
+  font-size: 0.92rem;
+}
+
+.xp-page .MuiPaper-root.xp-toast.error {
+  background: #4a2628;
+  border-color: rgba(240, 122, 122, 0.45);
+}
+
+.xp-page .xp-toast-action {
+  border: none;
+  background: none;
+  min-height: 44px;
+  padding: 0 12px;
+  color: #b8b0ff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 899.98px) {
+  /* The floating buttons stack 20px–150px from the bottom-right. */
+  .xp-page .xp-toast-wrap { bottom: calc(162px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (min-width: 576px) {
+  .xp-page .xp-draft-btn { padding: 0 12px; }
+  .xp-page .xp-draft-btn-label { display: inline; }
+  .xp-page .xp-gmail-details,
+  .xp-page .xp-gmail-muted { padding-left: 42px; }
+  .xp-page .xp-gmail-btn.wide { width: auto; }
+}
+
+/* ─── Gmail draft sheet. Rendered in a MUI portal (outside .xp-page) on top of .nv2-sheet,
+   reusing the Add expense field styles, so it carries the variables those expect. ─── */
+.nv2-sheet.xp-draft-sheet {
+  --s-text-2: rgba(255, 255, 255, 0.62);
+  --s-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --s-bad: #f48c8c;
+}
+
+.xp-draft-sheet button.xp-sheet-chip { font: inherit; color: inherit; }
+.xp-draft-sheet button.xp-sheet-chip.active { color: #fff; }
+.xp-draft-sheet .xp-sheet-amount input { font-weight: 700; color: inherit; }
+/* Let the date field drop under Today / Yesterday rather than clip its text on a narrow phone. */
+.xp-draft-sheet .xp-sheet-date { flex-wrap: wrap; }
+.xp-draft-sheet .xp-sheet-date .xp-sheet-input { flex: 1 1 150px; }
+
+.xp-draft-sheet .xp-draft-review {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(251, 179, 21, 0.12);
+  color: #fbc54a;
+  font-size: 0.85rem;
+}
+
+.xp-draft-sheet .xp-draft-ctx {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--s-border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.84rem;
+}
+
+.xp-draft-sheet .xp-draft-ctx:empty { display: none; }
+
+.xp-draft-sheet .xp-draft-ctx-row {
+  display: flex;
+  gap: 12px;
+  padding: 3px 0;
+}
+
+.xp-draft-sheet .xp-draft-ctx dt {
+  flex: none;
+  width: 84px;
+  font-weight: 400;
+  color: var(--s-text-2);
+}
+
+.xp-draft-sheet .xp-draft-ctx dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.xp-draft-sheet .xp-draft-ignore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  color: var(--s-text-2);
+  cursor: pointer;
+}
+
+.xp-draft-sheet .xp-draft-ignore input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: #7a6ff0;
+}
+
+.xp-draft-sheet .xp-draft-ignore span { overflow-wrap: anywhere; }
+
 /* ─── Larger screens ─── */
 @media (min-width: 576px) {
   .xp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }

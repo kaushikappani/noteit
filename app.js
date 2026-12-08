@@ -25,6 +25,13 @@ const { mountMarketDesk } = require("./marketdesk");
 
 require('./functions/Scheduler');
 
+// Background work (e.g. Gmail syncs) is fire-and-forget. Since Node 15 one
+// stray rejection would crash the whole server; log it instead. Only name and
+// stack — never the error object itself, whose request config can hold tokens.
+process.on("unhandledRejection", (reason) => {
+    console.error("[unhandledRejection]", (reason && reason.stack) || (reason && reason.name) || String(reason));
+});
+
 if (process.env.NODE_ENV === "production") {
     require("./middleware/telegramBot");
     require("./middleware/telegramAIBot");
@@ -106,6 +113,10 @@ app.use("/api/webpush", webPushRoutes)
 app.use("/api/news", newsRoutes);
 
 app.use("/api/remainders", remainderRoutes);
+
+// Gmail → expense drafts: link/delink/status/sync. Drafts live under /api/expenses/drafts.
+app.use("/api/integrations/gmail", require("./routes/gmailIntegration"));
+require("./services/gmailExpenses/scheduler").start();
 
 app.use("/gpt", aiGptRoutes);
 app.use("/api/tradebook", tradebookRoutes);

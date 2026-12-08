@@ -71,6 +71,17 @@ export const pctChange = (current, previous) => {
 
 export const formatPct = (pct) => `${Math.abs(pct) >= 10 ? Math.round(Math.abs(pct)) : Math.abs(pct).toFixed(1).replace(/\.0$/, '')}%`;
 
+// Largest amount the expense forms accept.
+export const MAX_AMOUNT = 1e9;
+
+/** Digits and one decimal point with at most two decimals; commas and spaces dropped. */
+export const cleanAmount = (raw) => {
+    let s = String(raw).replace(/[^\d.]/g, '');
+    const dot = s.indexOf('.');
+    if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    return s.replace(/^0+(?=\d)/, '').slice(0, 13);
+};
+
 // ─── Dates (all in the browser's local time, matching the tz sent to the API) ───
 export const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -84,6 +95,10 @@ export const localTimezone = () => {
         return 'UTC';
     }
 };
+
+// YYYY-MM-DD in local time (toISOString() is UTC, which is "yesterday" before 05:30 IST).
+export const localISODate = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const daysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
 export const mondayIndex = (date) => (date.getDay() + 6) % 7;
@@ -250,4 +265,23 @@ export const weekdayAverages = (items, year, today) => {
         dayCounts[mondayIndex(d)] += 1;
     }
     return totals.map((t, i) => (dayCounts[i] ? t / dayCounts[i] : 0));
+};
+
+// ─── Gmail drafts ───
+export const draftTitle = (d) => d.merchant || d.description || 'Unknown merchant';
+
+export const draftDate = (d) => {
+    const date = d.date ? new Date(d.date) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/** ₹ like the rest of the page; another currency (a card used abroad) keeps its own code. */
+export const formatDraftAmount = (d) => {
+    const currency = String(d.currency || 'INR').toUpperCase();
+    if (currency === 'INR') return formatINR(d.cost, true);
+    try {
+        return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(d.cost) || 0);
+    } catch (e) {
+        return `${currency} ${Number(d.cost) || 0}`;
+    }
 };

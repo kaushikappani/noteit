@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHistory, useLocation } from 'react-router-dom';
 import Header from '../components/Header';
 import axios from 'axios';
+import Snackbar from '@mui/material/Snackbar';
 import { Container } from 'react-bootstrap';
 import 'chart.js/auto';
 import './Expense.css';
@@ -19,6 +21,12 @@ import YearComparison from '../components/expenses/YearComparison';
 import { RecurringPayments, WeekdayPattern, YearByYear } from '../components/expenses/YearInsights';
 import { Card, Segmented } from '../components/expenses/ui';
 import useBudgets from '../components/expenses/useBudgets';
+import GmailConnect from '../components/expenses/GmailConnect';
+import PendingDrafts from '../components/expenses/PendingDrafts';
+import {
+    acceptDraft as acceptDraftRequest, declineDraft as declineDraftRequest, getDrafts, getGmailStatus, gmailResultMessage,
+    readGmailResult, stripGmailQuery, syncGmail,
+} from '../components/expenses/gmailApi';
 import {
     categoryOf, categoryTotals, formatINR, INVESTMENTS, isInvestment, localTimezone, prepareYear, projectMonth, sumCost,
 } from '../components/expenses/expenseUtils';
@@ -26,7 +34,27 @@ import {
 const TIMEZONE = localTimezone();
 const EMPTY_FILTERS = { query: '', category: '', day: null, scope: 'month' };
 
+// Gmail drafts: sync on open when the last sync is older than this; poll while the server syncs.
+const AUTO_SYNC_AFTER_MS = 30 * 60 * 1000;
+const POLL_EVERY_MS = 4000;
+const POLL_FOR_MS = 2 * 60 * 1000;
+const UNDO_MS = 5000;
+
 const errorMessage = (e) => (e && e.response && e.response.data && e.response.data.message) || (e && e.message) || 'Something went wrong';
+
+const shouldAutoSync = (s) => {
+    if (!s.connected || s.status !== 'active' || !s.modelReady || s.syncing) return false;
+    const last = s.lastSyncAt ? new Date(s.lastSyncAt).getTime() : NaN;
+    return !Number.isFinite(last) || Date.now() - last > AUTO_SYNC_AFTER_MS;
+};
+
+const insertAt = (list, index, item) => {
+    const next = list.slice();
+    next.splice(Math.min(Math.max(index, 0), next.length), 0, item);
+    return next;
+};
+
+let toastSeq = 0;
 
 const buttonStyle = {
     borderRadius: "100%",
@@ -56,10 +84,22 @@ const ExpenseTracker = () => {
     const [deletingId, setDeletingId] = useState(null);
     const [showAnalysis, setShowAnalysis] = useState(false);
     const [budgets, saveBudgets] = useBudgets(user && (user._id || user.email));
+    // Gmail drafts. `gmail` stays null when the feature is off, which hides all of it.
+    const [gmail, setGmail] = useState(null);
+    const [drafts, setDrafts] = useState([]);
+    const [acceptingId, setAcceptingId] = useState(null);
+    const [syncRequesting, setSyncRequesting] = useState(false);
+    const [toast, setToast] = useState(null);
 
+    const history = useHistory();
+    const location = useLocation();
     const cache = useRef({});
     const latestRequest = useRef(0);
     const transactionsRef = useRef(null);
+    const mounted = useRef(true);
+    const poll = useRef(null);
+    // A declined draft waits here while its Undo toast is up; the DELETE goes out when the toast closes.
+    const pendingDecline = useRef(null);
 
     const loadYear = useCallback(async (targetYear, force = false) => {
         const requestId = latestRequest.current + 1;
@@ -121,6 +161,169 @@ const ExpenseTracker = () => {
     useEffect(() => {
         loadYear(year);
     }, [year, loadYear]);
+
+    // ─── Gmail drafts ───
+    const showToast = useCallback((t) => setToast({ id: ++toastSeq, ...t }), []);
+
+    const loadDrafts = useCallback(async () => {
+        try {
+            const list = await getDrafts();
+            if (!mounted.current) return;
+            const held = pendingDecline.current && pendingDecline.current.draft._id;
+            setDrafts(list.filter((d) => d && d._id && d._id !== held));
+        } catch (e) {
+            // keep whatever is on screen
+        }
+    }, []);
+
+    const stopPolling = () => {
+        if (poll.current) clearTimeout(poll.current.timer);
+        poll.current = null;
+    };
+
+    // While the server syncs, re-read its status every few seconds; reload drafts when it's done.
+    const pollWhileSyncing = useCallback(() => {
+        if (poll.current) clearTimeout(poll.current.timer);
+        const run = { timer: null, until: Date.now() + POLL_FOR_MS };
+        poll.current = run;
+        const tick = async () => {
+            let s = null;
+            try {
+                s = await getGmailStatus();
+            } catch (e) {
+                s = null;
+            }
+            if (!mounted.current || poll.current !== run) return;
+            if (s) setGmail(s.enabled ? s : null);
+            if (s && s.syncing && Date.now() < run.until) {
+                run.timer = setTimeout(tick, POLL_EVERY_MS);
+                return;
+            }
+            poll.current = null;
+            loadDrafts();
+        };
+        run.timer = setTimeout(tick, POLL_EVERY_MS);
+    }, [loadDrafts]);
+
+    const requestSync = useCallback(async ({ quiet = false } = {}) => {
+        setSyncRequesting(true);
+        try {
+            await syncGmail();
+            if (!mounted.current) return;
+            setGmail((g) => (g ? { ...g, syncing: true } : g));
+            pollWhileSyncing();
+        } catch (e) {
+            if (!mounted.current || quiet) return;
+            const status = e.response && e.response.status;
+            const data = (e.response && e.response.data) || {};
+            if (status === 429) {
+                const wait = Number(data.retryAfterSeconds);
+                showToast({ message: data.message || `Synced a moment ago. Try again${wait > 0 ? ` in ${Math.ceil(wait)}s` : ' shortly'}.` });
+            } else {
+                showToast({ message: errorMessage(e), type: 'error' });
+            }
+            if (status === 409) {
+                getGmailStatus().then((s) => mounted.current && setGmail(s.enabled ? s : null)).catch(() => {});
+            }
+        } finally {
+            if (mounted.current) setSyncRequesting(false);
+        }
+    }, [pollWhileSyncing, showToast]);
+
+    const commitDecline = useCallback(() => {
+        const pending = pendingDecline.current;
+        if (!pending) return;
+        pendingDecline.current = null;
+        declineDraftRequest(pending.draft._id, { ignoreSender: pending.ignoreSender }).catch((e) => {
+            if (!mounted.current || (e.response && e.response.status === 404)) return; // gone already
+            setDrafts((ds) => (ds.some((d) => d._id === pending.draft._id) ? ds : insertAt(ds, pending.index, pending.draft)));
+            showToast({ message: `Couldn't decline: ${errorMessage(e)}`, type: 'error' });
+        });
+    }, [showToast]);
+
+    // The Undo toast closed (timed out, dismissed or replaced by another toast) → decline for real.
+    useEffect(() => {
+        const pending = pendingDecline.current;
+        if (pending && (!toast || toast.id !== pending.toastId)) commitDecline();
+    }, [toast, commitDecline]);
+
+    const undoDecline = () => {
+        const pending = pendingDecline.current;
+        if (!pending) return;
+        pendingDecline.current = null;
+        setDrafts((ds) => (ds.some((d) => d._id === pending.draft._id) ? ds : insertAt(ds, pending.index, pending.draft)));
+    };
+
+    const declineDraft = (draft, { ignoreSender = false } = {}) => {
+        commitDecline(); // one undo at a time: an earlier decline goes through now
+        const index = drafts.findIndex((d) => d._id === draft._id);
+        if (index === -1) return;
+        setDrafts((ds) => ds.filter((d) => d._id !== draft._id));
+        const id = ++toastSeq;
+        pendingDecline.current = { draft, index, ignoreSender: ignoreSender && !!draft.senderDomain, toastId: id };
+        setToast({
+            id,
+            message: ignoreSender && draft.senderDomain ? `Declined. No more drafts from ${draft.senderDomain}` : 'Draft declined',
+            action: { label: 'Undo', run: undoDecline },
+        });
+    };
+
+    // Resolves to null on success, or an error message (the sheet shows it inline; a row tap gets a toast).
+    const acceptDraft = async (draft, fields, { fromSheet = false } = {}) => {
+        setAcceptingId(draft._id);
+        try {
+            const data = await acceptDraftRequest(draft._id, fields);
+            setDrafts((ds) => ds.filter((d) => d._id !== draft._id));
+            refresh();
+            const saved = (data && data.expense) || {};
+            const cost = saved.cost !== undefined ? saved.cost : fields.cost !== undefined ? fields.cost : draft.cost;
+            const category = saved.category || fields.category || draft.category;
+            showToast({ message: `Added ${formatINR(cost, true)}${category ? ` · ${category}` : ''}` });
+            return null;
+        } catch (e) {
+            if (e.response && e.response.status === 404) {
+                setDrafts((ds) => ds.filter((d) => d._id !== draft._id));
+                showToast({ message: 'That draft was already handled.', type: 'error' });
+                return null;
+            }
+            const message = errorMessage(e);
+            if (!fromSheet) showToast({ message, type: 'error' });
+            return message;
+        } finally {
+            if (mounted.current) setAcceptingId(null);
+        }
+    };
+
+    // On open: Gmail status, drafts, the ?gmail= result of a linking round-trip, and a sync if it's stale.
+    useEffect(() => {
+        mounted.current = true;
+        const result = readGmailResult(location.search);
+        if (result) stripGmailQuery(history, location);
+
+        (async () => {
+            let s = null;
+            try {
+                s = await getGmailStatus();
+            } catch (e) {
+                s = null;
+            }
+            if (!mounted.current) return;
+            if (result) showToast(gmailResultMessage(result, s && s.mailbox));
+            if (!s || !s.enabled) return;
+            setGmail(s);
+            loadDrafts();
+            if (s.syncing) pollWhileSyncing();
+            else if (shouldAutoSync(s)) requestSync({ quiet: true });
+        })();
+
+        return () => {
+            mounted.current = false;
+            stopPolling();
+            commitDecline();
+        };
+        // Once per visit; stripping the query changes `location`, which must not re-run this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // ─── Navigation ───
     const changeYear = (nextYear) => {
@@ -232,6 +435,13 @@ const ExpenseTracker = () => {
                 <Header page="expense" user={user} loading={loading} fetchNotes={refresh} />
 
                 <div className="xp-wrap">
+                    {gmail && (
+                        <>
+                            <GmailConnect status={gmail} syncRequesting={syncRequesting} onSync={() => requestSync()} />
+                            <PendingDrafts drafts={drafts} acceptingId={acceptingId} onAccept={acceptDraft} onDecline={declineDraft} />
+                        </>
+                    )}
+
                     <YearPager
                         year={year}
                         minYear={minYear}
@@ -361,6 +571,35 @@ const ExpenseTracker = () => {
             <ExpenseAnalysis
                 open={showAnalysis}
                 onClose={() => setShowAnalysis(false)}
+            />
+
+            {/* Gmail draft messages (Undo after a decline). Sits above the floating buttons on phones. */}
+            <Snackbar
+                key={toast ? toast.id : 'none'}
+                open={!!toast}
+                autoHideDuration={toast && toast.action ? UNDO_MS : 3500}
+                onClose={(e, reason) => {
+                    if (reason !== 'clickaway') setToast(null);
+                }}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+                className="xp-toast-wrap"
+                ContentProps={{ className: `xp-toast ${toast && toast.type === 'error' ? 'error' : ''}` }}
+                message={toast && toast.message}
+                action={
+                    toast && toast.action ? (
+                        <button
+                            type="button"
+                            className="xp-toast-action"
+                            onClick={() => {
+                                const run = toast.action.run;
+                                run();
+                                setToast(null);
+                            }}
+                        >
+                            {toast.action.label}
+                        </button>
+                    ) : null
+                }
             />
         </div>
     );

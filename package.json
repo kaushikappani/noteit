@@ -5,7 +5,8 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "dev": "nodemon app.js"
+    "dev": "nodemon app.js",
+    "test": "node --test \"services/gmailExpenses/__tests__/*.test.js\""
   },
   "author": "kaushik appani",
   "license": "ISC",
@@ -56,5 +57,8 @@
     "util": "^0.12.5",
     "web-push": "^3.6.7",
     "yahoo-finance2": "^2.11.3"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.31.1"
   }
 }

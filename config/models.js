@@ -153,14 +153,121 @@ const expensesModel = mongoose.Schema({
     require: true,
     default: true
   },
+  // Where the expense came from. Gmail drafts the user accepted carry the Gmail
+  // message id in sourceRef, so the same email can never become two expenses.
+  source: {
+    type: String,
+    enum: ["manual", "gmail"],
+    default: "manual",
+  },
+  sourceRef: {
+    // No default on purpose: the unique index below only covers string values,
+    // and a default null on manual expenses would make them collide.
+    type: String,
+    select: false,
+  },
 
 }, {
   timestamps: true,
 })
 
 expensesModel.index({ user: 1, date: -1 });
+expensesModel.index(
+  { user: 1, sourceRef: 1 },
+  { unique: true, partialFilterExpression: { sourceRef: { $type: "string" } } }
+);
 
 const Expenses = mongoose.model("Expenses", expensesModel);
+
+// ─── Gmail → expense drafts ────────────────────────────────────────────────
+// Kept in their own collections, never on User: /api/users/info returns the
+// user document to the browser and `protect` caches it in Redis.
+
+const EXPENSE_CATEGORIES = ["Needs", "Wants", "Food", "Investments", "Others"];
+
+const encryptedSecret = new mongoose.Schema({
+  kv: { type: Number, required: true },
+  iv: { type: String, required: true },
+  tag: { type: String, required: true },
+  ct: { type: String, required: true },
+}, { _id: false });
+
+const gmailConnectionModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+  // One Google mailbox can be linked to one noteit account only.
+  mailbox: { type: String, required: true, lowercase: true, trim: true, unique: true },
+  refreshToken: { type: encryptedSecret, required: true, select: false },
+  status: { type: String, enum: ["active", "revoked", "error"], default: "active" },
+  // Rotated on every link/delink; sync writes are conditional on it, so a sync
+  // still running when the user delinks can't write anything back.
+  generation: { type: String, required: true },
+  connectedAt: { type: Date, required: true },
+  lastSyncAt: { type: Date, default: null },
+  lastErrorCode: { type: String, default: null },
+  failures: { type: Number, default: 0 },
+  ignoredSenders: { type: [String], default: [] },
+}, { timestamps: true, collection: "gmail_connections" });
+
+const GmailConnection = mongoose.model("GmailConnection", gmailConnectionModel);
+
+const expenseDraftModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  sourceRef: { type: String, required: true, select: false },
+  generation: { type: String, required: true, select: false },
+  cost: { type: Number, required: true },
+  currency: { type: String, default: "INR" },
+  category: { type: String, enum: EXPENSE_CATEGORIES, required: true },
+  description: { type: String, default: "" },
+  merchant: { type: String, default: "" },
+  date: { type: Date, required: true },
+  transactionType: { type: String },
+  paymentMethod: { type: String, default: "" },
+  paymentChannel: { type: String, default: "" },
+  bankName: { type: String, default: "" },
+  cardId: { type: String, default: null },
+  senderDomain: { type: String, default: "" },
+  extractionConfidence: { type: Number },
+  categoryConfidence: { type: Number },
+  needsReview: { type: Boolean, default: true },
+  modelVersion: { type: String, select: false },
+  embedding: { type: [Number], select: false },
+  // Unreviewed financial data doesn't pile up: drafts vanish after 30 days.
+  expiresAt: { type: Date, required: true },
+}, { timestamps: true, collection: "expense_drafts" });
+
+expenseDraftModel.index({ user: 1, sourceRef: 1 }, { unique: true });
+expenseDraftModel.index({ user: 1, date: -1 });
+expenseDraftModel.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const ExpenseDraft = mongoose.model("ExpenseDraft", expenseDraftModel);
+
+// Dedupe ledger: every Gmail message the sync has looked at, so a declined or
+// skipped email is never processed again. Stores no content.
+const gmailSeenMessageModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  sourceRef: { type: String, required: true },
+  outcome: { type: String, enum: ["skipped", "drafted", "accepted", "declined", "failed"], required: true },
+  attempts: { type: Number, default: 0 },
+  expiresAt: { type: Date, required: true },
+}, { timestamps: true, collection: "gmail_seen_messages" });
+
+gmailSeenMessageModel.index({ user: 1, sourceRef: 1 }, { unique: true });
+gmailSeenMessageModel.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const GmailSeenMessage = mongoose.model("GmailSeenMessage", gmailSeenMessageModel);
+
+// Per-user personalisation: merchant embedding → the category this user chose.
+const expenseCorrectionModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  modelVersion: { type: String, required: true },
+  embedding: { type: [Number], required: true },
+  category: { type: String, enum: EXPENSE_CATEGORIES, required: true },
+  merchant: { type: String, default: "" },
+}, { timestamps: true, collection: "expense_corrections" });
+
+expenseCorrectionModel.index({ user: 1, modelVersion: 1, createdAt: -1 });
+
+const ExpenseCorrection = mongoose.model("ExpenseCorrection", expenseCorrectionModel);
 
 
 const remainderModel = mongoose.Schema({
@@ -248,4 +355,7 @@ tradeBookModel.index({ user: 1, trade_id: 1, order_id: 1 }, { unique: true });
 
 const TradeBook = mongoose.model("TradeBook", tradeBookModel);
 
-module.exports = { User, Note, NoteHistory, NoteAccess, Expenses, Remainder, Portfolio, TradeBook }
+module.exports = {
+  User, Note, NoteHistory, NoteAccess, Expenses, Remainder, Portfolio, TradeBook,
+  GmailConnection, ExpenseDraft, GmailSeenMessage, ExpenseCorrection, EXPENSE_CATEGORIES,
+}

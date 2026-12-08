@@ -41,6 +41,12 @@ const protect = asyncHandler(async (req, res, next) => {
                     res.clearCookie("token").status(401).json({ message: "Authorization failed: Token mismatch" });
                     return;
                 }
+                // Which kind of session this is, for routes only the website/app
+                // may use (middleware/browserSession.js). MCP is checked first so
+                // a token that somehow sits in two slots gets the narrower access.
+                req.authVia = loginMcpToken === token || decode.platform === "mcp"
+                    ? "mcp"
+                    : loginWebToken === token ? "web" : "mobile";
                 // Token is valid, proceed to the next middleware
                 next();
             });

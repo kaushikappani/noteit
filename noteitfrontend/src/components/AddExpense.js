@@ -2,12 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import Modal from '@mui/material/Modal';
 import axios from 'axios';
 import Notification from './Notification';
-import { categoryColor, formatINR, KNOWN_CATEGORIES } from './expenses/expenseUtils';
+import { categoryColor, cleanAmount, formatINR, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT } from './expenses/expenseUtils';
 import './expenses/addExpense.css';
 
-// YYYY-MM-DD in local time (toISOString() is UTC, which is "yesterday" before 05:30 IST).
-const localISODate = (d) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const localToday = () => localISODate(new Date());
 const localYesterday = () => {
     const d = new Date();
@@ -16,7 +13,6 @@ const localYesterday = () => {
 };
 
 const LAST_CATEGORY_KEY = 'noteit.expenses.lastCategory';
-const MAX_AMOUNT = 1e9;
 
 const readLastCategory = () => {
     try {
@@ -25,14 +21,6 @@ const readLastCategory = () => {
     } catch (_) {
         return '';
     }
-};
-
-/** Digits and one decimal point with at most two decimals; commas and spaces dropped. */
-const cleanAmount = (raw) => {
-    let s = String(raw).replace(/[^\d.]/g, '');
-    const dot = s.indexOf('.');
-    if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
-    return s.replace(/^0+(?=\d)/, '').slice(0, 13);
 };
 
 const validate = ({ amount, category, description, date }) => {

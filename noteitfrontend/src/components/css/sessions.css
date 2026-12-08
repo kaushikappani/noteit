@@ -82,6 +82,8 @@
 }
 .ss-badge { background: rgba(83, 197, 86, 0.18); color: #7fdc82; }
 .ss-tag { background: rgba(122, 111, 240, 0.2); color: #b7b0ff; }
+.ss-tag.ok { background: rgba(83, 197, 86, 0.18); color: #7fdc82; }
+.ss-tag.warn { background: rgba(251, 179, 21, 0.18); color: #fbc54a; }
 
 .ss-btn {
   flex: none;
@@ -98,6 +100,13 @@
 .ss-btn:hover { background: rgba(255, 255, 255, 0.1); }
 .ss-btn.danger { border-color: rgba(240, 122, 122, 0.45); color: #f6a3a3; }
 .ss-btn:disabled { opacity: 0.6; cursor: progress; }
+.ss-btn.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+}
+.ss-btn.primary:hover { filter: brightness(1.08); }
+.ss-list + .ss-btn { margin-top: 8px; }
 
 .ss-link {
   margin-top: 10px;
@@ -119,6 +128,25 @@
 }
 .ss-empty code { color: #b7b0ff; }
 
+/* Profile → Connected Gmail */
+.ss-ellipsis {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-notice {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.ss-notice.good { background: rgba(83, 197, 86, 0.14); color: #8fe092; }
+.ss-notice.bad { background: rgba(240, 122, 122, 0.12); color: #f6a3a3; }
+
 .ss-error {
   padding: 10px 12px;
   border-radius: 10px;
@@ -129,5 +157,6 @@
 
 @media (max-width: 380px) {
   .ss-row { flex-wrap: wrap; }
-  .ss-btn { width: 100%; margin-left: 44px; }
+  .ss-btn { width: calc(100% - 44px); margin-left: 44px; } /* under the text, past the icon */
+  .ss-card > .ss-btn { width: 100%; margin-left: 0; } /* a button on its own, not in a row */
 }
