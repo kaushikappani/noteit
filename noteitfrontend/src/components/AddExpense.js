@@ -3,6 +3,7 @@ import Modal from '@mui/material/Modal';
 import axios from 'axios';
 import Notification from './Notification';
 import { categoryColor, cleanAmount, formatINR, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT } from './expenses/expenseUtils';
+import ReceiptScan from './expenses/ReceiptScan';
 import './expenses/addExpense.css';
 
 const localToday = () => localISODate(new Date());
@@ -23,13 +24,17 @@ const readLastCategory = () => {
     }
 };
 
-const validate = ({ amount, category, description, date }) => {
+// Receipt saves go through the strict validator, which caps descriptions at 80 characters.
+const RECEIPT_DESCRIPTION_MAX = 80;
+
+const validate = ({ amount, category, description, date }, fromReceipt) => {
     const errors = {};
     const value = Number(amount);
     if (!amount || !Number.isFinite(value) || value <= 0) errors.amount = 'Enter an amount';
     else if (value > MAX_AMOUNT) errors.amount = 'That amount looks too large';
     if (!category) errors.category = 'Pick a category';
     if (!description.trim()) errors.description = 'Add a short description';
+    else if (fromReceipt && description.trim().length > RECEIPT_DESCRIPTION_MAX) errors.description = `Keep it under ${RECEIPT_DESCRIPTION_MAX} characters`;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'Pick a date';
     return errors;
 };
@@ -69,26 +74,85 @@ const AddExpense = ({ fetchExpenses, children }) => {
     const [error, setError] = useState(null);
     const [savedNote, setSavedNote] = useState(null);
     const [alert, setAlert] = useState({ open: false, type: 'success', message: '' });
+    // Set while the form holds a scan's values: { filled: { amount, category, description, date } }.
+    // A field drops out of `filled` (and loses its highlight) once the user changes it.
+    const [receipt, setReceipt] = useState(null);
+    const [scanKey, setScanKey] = useState(0);
+    const beforeScanRef = useRef(null);
     const amountRef = useRef(null);
     const descriptionRef = useRef(null);
     const keyboardVars = useKeyboardInset(open);
 
-    const errors = validate(form);
+    const errors = validate(form, !!receipt);
     const showErrors = touched ? errors : {};
     const today = localToday();
     const yesterday = localYesterday();
+    const fromReceipt = (field) => !!(receipt && receipt.filled[field]);
 
-    const set = (field) => (value) => setForm((f) => ({ ...f, [field]: value }));
+    const set = (field) => (value) => {
+        if (fromReceipt(field) && form[field] !== value) {
+            setReceipt((r) => (r ? { ...r, filled: { ...r.filled, [field]: false } } : r));
+        }
+        setForm((f) => ({ ...f, [field]: value }));
+    };
 
     const focusAmount = () => setTimeout(() => amountRef.current && amountRef.current.focus(), 60);
+
+    const clearReceipt = () => {
+        setReceipt(null);
+        beforeScanRef.current = null;
+        setScanKey((k) => k + 1); // remounts ReceiptScan back to its buttons
+    };
 
     const handleOpen = () => {
         setForm((f) => ({ ...emptyForm(), category: f.category || readLastCategory() }));
         setTouched(false);
         setError(null);
         setSavedNote(null);
+        clearReceipt();
         setOpen(true);
         focusAmount();
+    };
+
+    const applyReceipt = (scanned) => {
+        const values = {};
+        if (scanned.cost !== null) values.amount = cleanAmount(String(scanned.cost));
+        if (scanned.description) values.description = scanned.description;
+        if (scanned.category) values.category = scanned.category;
+        if (scanned.date) values.date = scanned.date;
+        const filled = {};
+        Object.keys(values).forEach((k) => {
+            filled[k] = true;
+        });
+        setForm((f) => {
+            beforeScanRef.current = f;
+            return { ...f, ...values };
+        });
+        setReceipt({ filled });
+        setTouched(false);
+        setError(null);
+        setSavedNote(null);
+        // Without a total the amount is the one thing left to type; otherwise keep the keyboard
+        // down so the prefilled form can be reviewed in full.
+        if (scanned.cost === null) focusAmount();
+        else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    };
+
+    // Undo the scan: fields it filled and the user hasn't touched go back to what they were.
+    const removeReceipt = () => {
+        const before = beforeScanRef.current;
+        const filled = receipt ? receipt.filled : {};
+        if (before) {
+            setForm((f) => {
+                const next = { ...f };
+                Object.keys(filled).forEach((k) => {
+                    if (filled[k]) next[k] = before[k];
+                });
+                return next;
+            });
+        }
+        setReceipt(null);
+        beforeScanRef.current = null;
     };
 
     const handleClose = () => {
@@ -111,8 +175,10 @@ const AddExpense = ({ fetchExpenses, children }) => {
             description: form.description.trim(),
             date: form.date,
         };
+        // A scanned-in expense goes through the receipt route so its source is recorded.
+        const url = receipt ? '/api/expenses/receipt/save' : '/api/expenses/add';
         try {
-            await axios.post('/api/expenses/add', payload, { withCredentials: true, headers: { 'Content-Type': 'application/json' } });
+            await axios.post(url, payload, { withCredentials: true, headers: { 'Content-Type': 'application/json' } });
             try {
                 window.localStorage.setItem(LAST_CATEGORY_KEY, payload.category);
             } catch (_) {
@@ -120,6 +186,7 @@ const AddExpense = ({ fetchExpenses, children }) => {
             }
             fetchExpenses();
             setTouched(false);
+            clearReceipt();
             if (addAnother) {
                 // Same category and date are the likely next entry; only the specifics reset.
                 setForm((f) => ({ ...f, amount: '', description: '' }));
@@ -141,8 +208,9 @@ const AddExpense = ({ fetchExpenses, children }) => {
     const amountHint = showErrors.amount
         ? showErrors.amount
         : form.amount && Number.isFinite(amountValue) && amountValue > 0
-            ? formatINR(amountValue, !Number.isInteger(amountValue))
+            ? `${formatINR(amountValue, !Number.isInteger(amountValue))}${fromReceipt('amount') ? ' · total from the receipt' : ''}`
             : 'How much did you spend?';
+    const receiptTag = (field) => (fromReceipt(field) ? <span className="xp-rc-tag">from receipt</span> : null);
 
     return (
         <div>
@@ -167,7 +235,9 @@ const AddExpense = ({ fetchExpenses, children }) => {
                             save(false);
                         }}
                     >
-                        <label className={`xp-sheet-amount ${showErrors.amount ? 'invalid' : ''}`}>
+                        <ReceiptScan key={scanKey} onScanned={applyReceipt} onRemove={removeReceipt} disabled={saving} />
+
+                        <label className={`xp-sheet-amount ${showErrors.amount ? 'invalid' : ''} ${fromReceipt('amount') ? 'from-receipt' : ''}`}>
                             <span aria-hidden="true">₹</span>
                             <input
                                 ref={amountRef}
@@ -191,8 +261,8 @@ const AddExpense = ({ fetchExpenses, children }) => {
                         <p className={`xp-sheet-hint ${showErrors.amount ? 'bad' : ''}`} aria-live="polite">{amountHint}</p>
 
                         <fieldset>
-                            <legend className="xp-sheet-label">Category{showErrors.category ? ` — ${showErrors.category}` : ''}</legend>
-                            <div className={`xp-sheet-chips ${showErrors.category ? 'invalid' : ''}`} role="radiogroup">
+                            <legend className="xp-sheet-label">Category{showErrors.category ? ` — ${showErrors.category}` : ''}{receiptTag('category')}</legend>
+                            <div className={`xp-sheet-chips ${showErrors.category ? 'invalid' : ''} ${fromReceipt('category') ? 'from-receipt' : ''}`} role="radiogroup">
                                 {KNOWN_CATEGORIES.map((c) => (
                                     <label key={c} className={`xp-sheet-chip ${form.category === c ? 'active' : ''}`}>
                                         <input
@@ -211,16 +281,16 @@ const AddExpense = ({ fetchExpenses, children }) => {
 
                         <fieldset>
                             <label className="xp-sheet-label" htmlFor="xp-add-description">
-                                What for?{showErrors.description ? ` — ${showErrors.description}` : ''}
+                                What for?{showErrors.description ? ` — ${showErrors.description}` : ''}{receiptTag('description')}
                             </label>
                             <input
                                 id="xp-add-description"
                                 ref={descriptionRef}
-                                className={`xp-sheet-input ${showErrors.description ? 'invalid' : ''}`}
+                                className={`xp-sheet-input ${showErrors.description ? 'invalid' : ''} ${fromReceipt('description') ? 'from-receipt' : ''}`}
                                 type="text"
                                 enterKeyHint="done"
                                 autoCapitalize="sentences"
-                                maxLength={200}
+                                maxLength={receipt ? RECEIPT_DESCRIPTION_MAX : 200}
                                 placeholder="e.g. Groceries, Uber, Rent"
                                 value={form.description}
                                 onChange={(e) => set('description')(e.target.value)}
@@ -228,7 +298,7 @@ const AddExpense = ({ fetchExpenses, children }) => {
                         </fieldset>
 
                         <fieldset>
-                            <legend className="xp-sheet-label">Date</legend>
+                            <legend className="xp-sheet-label">Date{receiptTag('date')}</legend>
                             <div className="xp-sheet-date">
                                 <button
                                     type="button"
@@ -245,7 +315,7 @@ const AddExpense = ({ fetchExpenses, children }) => {
                                     Yesterday
                                 </button>
                                 <input
-                                    className={`xp-sheet-input ${showErrors.date ? 'invalid' : ''}`}
+                                    className={`xp-sheet-input ${showErrors.date ? 'invalid' : ''} ${fromReceipt('date') ? 'from-receipt' : ''}`}
                                     type="date"
                                     aria-label="Date"
                                     value={form.date}

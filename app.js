@@ -108,6 +108,8 @@ runPendingReminders();
 app.use("/api/users", userRoutes)
 app.use("/api/notes", notesRoute)
 app.use("/api/stock", stockRoute)
+// Receipt photo → expense fields. Mounted before /api/expenses so its paths win.
+app.use("/api/expenses/receipt", require("./routes/receipts"));
 app.use("/api/expenses", expenseRoutes);
 app.use("/api/webpush", webPushRoutes)
 app.use("/api/news", newsRoutes);
