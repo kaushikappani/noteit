@@ -8,9 +8,13 @@
  */
 const { fromGoogleError } = require("./errors");
 
+// Credit alerts (salary, interest, refunds) become income drafts, hence "credited", "refund",
+// "salary". Not "received": nearly every money mail that says it also says INR / Rs / ₹, which
+// are already here, while on its own it would pull in every "we received your request" email.
 const MONEY_TERMS = [
     "debited", "debit", "spent", "paid", "payment", "transaction", "txn",
     "purchase", "withdrawn", "UPI", "INR", "Rs", "\"₹\"", "charged", "autopay", "mandate",
+    "credited", "refund", "refunded", "salary",
 ];
 
 const EXCLUDED = "-in:spam -in:trash -in:drafts -in:sent -in:chats -category:promotions -category:social";

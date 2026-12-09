@@ -5,7 +5,7 @@ import { Card } from './ui';
 import { errorMessage, startGmailConnect, timeAgo } from './gmailApi';
 
 const GMAIL_EXPLAINER =
-    'Read-only. Only bank, card & UPI debit alerts are processed; OTPs and other mail are skipped by code before our model sees them. Emails are never stored, and nothing is sent to outside AI services. Delink anytime.';
+    'Read-only. Only bank, card & UPI transaction alerts are processed: debits become expense drafts, and credits (salary, interest, refunds) become income drafts you check before accepting. OTPs and other mail are skipped by code before our model sees them. Emails are never stored, and nothing is sent to outside AI services. Delink anytime.';
 
 const OPEN_KEY = 'noteit.expenses.gmailCard.';
 
@@ -40,7 +40,7 @@ const Mailbox = ({ address }) => {
 };
 
 /**
- * Expense page → link Gmail so bank / card / UPI alerts become draft expenses.
+ * Expense page → link Gmail so bank / card / UPI alerts become draft expenses (debits) and income (credits).
  * Compact on purpose: once linked it is one row (mailbox, last sync, Sync now).
  */
 const GmailConnect = ({ status, syncRequesting, onSync }) => {
@@ -115,7 +115,7 @@ const GmailConnect = ({ status, syncRequesting, onSync }) => {
                 >
                     <span className="xp-gmail-icon" aria-hidden="true"><Envelope size={16} /></span>
                     <span className="xp-gmail-text">
-                        <span className="xp-gmail-title">Add expenses from Gmail</span>
+                        <span className="xp-gmail-title">Add expenses &amp; income from Gmail</span>
                         <span className="xp-gmail-sub wrap">Bank, card &amp; UPI alerts become drafts you approve</span>
                     </span>
                     <ChevronDown size={16} className={`xp-gmail-chev ${open ? 'open' : ''}`} aria-hidden="true" />
@@ -173,7 +173,7 @@ const GmailConnect = ({ status, syncRequesting, onSync }) => {
             </div>
             {!status.modelReady && (
                 <p className="xp-gmail-note xp-gmail-muted">
-                    Linked. Drafts will start appearing once the expense-reading model is installed on the server.
+                    Linked. Drafts will start appearing once the alert-reading model is installed on the server.
                 </p>
             )}
             {open && (

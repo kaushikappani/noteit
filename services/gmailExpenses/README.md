@@ -1,7 +1,8 @@
 # Gmail → expense drafts
 
 Users link Gmail (read-only). Bank, card and UPI debit alerts become expense
-**drafts** on the expense page; the user accepts them (optionally after editing)
+**drafts** on the expense page, and credit alerts (salary, interest, refunds)
+become **income drafts**; the user accepts them (optionally after editing)
 or declines them. An ML model that runs **inside this server** reads the emails:
 no email content is sent to any outside AI service.
 
@@ -10,8 +11,14 @@ Gmail ─ list ids (10-day window, money keywords) ─ ledger dedupe
   ─ headers ─ GUARD: mailbox labels, Gmail-verified sender (DMARC/DKIM), OTP subject
   ─ body ─ normalise ─ GUARD: OTP body, lookalike scripts
   ─ ONNX model (type + entities + category) ─ per-user category memory
-  ─ ExpenseDraft (30-day TTL) ─ Accept → Expenses | Decline → deleted
+  ─ ExpenseDraft (30-day TTL, kind expense | income) ─ Accept → Expenses or Income | Decline → deleted
 ```
+
+Income drafts (model types `INCOME`, and `REFUND` filed under the Refund category) are
+held to a stricter bar than expenses: the type must clear the `review` threshold, not just
+`typeFloor`, and every income draft is marked "Check". The model learnt credits from
+synthetic emails only, and a transfer between your own accounts, or a merchant's "refund
+initiated" mail followed by the bank's credit alert, look just like income.
 
 ## Files
 
@@ -27,7 +34,7 @@ Gmail ─ list ids (10-day window, money keywords) ─ ledger dedupe
 | `ml/tokenizer.js` | WordPiece with character offsets |
 | `ml/model.js` | loads the pinned ONNX model, runs it |
 | `ml/understand.js`, `ml/decode.js` | logits → type, entity spans, category, embedding |
-| `drafts.js` | understanding → draft (thresholds, review flags) |
+| `drafts.js` | understanding → expense or income draft (thresholds, review flags) |
 | `personalMemory.js` | per-user "you filed this merchant as …" memory |
 | `sync.js`, `scheduler.js` | the sync run; every 30 min + catch-up on boot |
 | `routes/gmailIntegration.js` | `/api/integrations/gmail/{status,connect,callback,sync}`, `DELETE /` |

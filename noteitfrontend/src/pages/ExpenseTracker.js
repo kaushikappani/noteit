@@ -18,6 +18,7 @@ import SpendCalendar from '../components/expenses/SpendCalendar';
 import TopExpenses from '../components/expenses/TopExpenses';
 import TransactionList from '../components/expenses/TransactionList';
 import YearComparison from '../components/expenses/YearComparison';
+import IncomeVsSpending from '../components/expenses/IncomeVsSpending';
 import { RecurringPayments, WeekdayPattern, YearByYear } from '../components/expenses/YearInsights';
 import { Card, Segmented } from '../components/expenses/ui';
 import useBudgets from '../components/expenses/useBudgets';
@@ -33,7 +34,8 @@ import {
     readGmailResult, stripGmailQuery, syncGmail,
 } from '../components/expenses/gmailApi';
 import {
-    categoryOf, categoryTotals, formatINR, INVESTMENTS, isInvestment, localTimezone, prepareYear, projectMonth, sumCost,
+    amountOf, categoryOf, categoryTotals, formatINR, INVESTMENTS, isInvestment, localTimezone, prepareIncome, prepareYear,
+    projectMonth, sumCost,
 } from '../components/expenses/expenseUtils';
 
 const TIMEZONE = localTimezone();
@@ -121,9 +123,10 @@ const ExpenseTracker = () => {
 
         setLoading(true);
         const config = { withCredentials: true, params: { year: targetYear, tz: TIMEZONE } };
-        const [expensesResult, summaryResult] = await Promise.allSettled([
+        const [expensesResult, summaryResult, incomeResult] = await Promise.allSettled([
             axios.get("/api/expenses", config),
             axios.get("/api/expenses/summary", config),
+            axios.get("/api/income", config),
         ]);
         if (requestId !== latestRequest.current) return; // a newer year was requested meanwhile
 
@@ -137,6 +140,8 @@ const ExpenseTracker = () => {
         const entry = {
             year: targetYear,
             expenses: Array.isArray(expensesResult.value.data) ? expensesResult.value.data : [],
+            // Income failing to load only hides the income figures; the expenses still show.
+            incomes: incomeResult.status === 'fulfilled' && Array.isArray(incomeResult.value.data) ? incomeResult.value.data : [],
             summary: summaryResult.status === 'fulfilled' ? summaryResult.value.data : null,
             summaryError: summaryResult.status === 'rejected' ? errorMessage(summaryResult.reason) : null,
         };
@@ -287,10 +292,13 @@ const ExpenseTracker = () => {
             const data = await acceptDraftRequest(draft._id, fields);
             setDrafts((ds) => ds.filter((d) => d._id !== draft._id));
             refresh();
-            const saved = (data && data.expense) || {};
-            const cost = saved.cost !== undefined ? saved.cost : fields.cost !== undefined ? fields.cost : draft.cost;
+            // An income draft comes back as { kind: 'income', income: { amount, … } }.
+            const isIncomeSaved = !!(data && data.income);
+            const saved = (data && (data.income || data.expense)) || {};
+            const savedAmount = isIncomeSaved ? saved.amount : saved.cost;
+            const cost = savedAmount !== undefined ? savedAmount : fields.cost !== undefined ? fields.cost : draft.cost;
             const category = saved.category || fields.category || draft.category;
-            showToast({ message: `Added ${formatINR(cost, true)}${category ? ` · ${category}` : ''}` });
+            showToast({ message: `Added ${isIncomeSaved ? 'income ' : ''}${formatINR(cost, true)}${category ? ` · ${category}` : ''}` });
             return null;
         } catch (e) {
             if (e.response && e.response.status === 404) {
@@ -387,12 +395,39 @@ const ExpenseTracker = () => {
         }
     };
 
+    const removeIncome = async (income) => {
+        if (!window.confirm(`Delete income "${income.description || income.category}" (+${formatINR(amountOf(income), true)})?`)) return;
+        setDeletingId(income._id);
+        try {
+            await axios.delete(`/api/income/remove/${income._id}`, { withCredentials: true });
+            setAlert({ open: true, type: "success", message: "Removed!" });
+            refresh();
+        } catch (e) {
+            setAlert({ open: true, type: "warning", message: errorMessage(e) });
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
     // ─── Derived data for the year on screen ───
     const shownYear = data.year;
     const summary = data.summary;
     const prepared = useMemo(
         () => (data.year === null ? null : prepareYear(data.expenses, data.year)),
         [data]
+    );
+    const preparedIncome = useMemo(
+        () => (data.year === null ? null : prepareIncome(data.incomes, data.year)),
+        [data]
+    );
+    const monthIncomeItems = useMemo(() => (preparedIncome ? preparedIncome.months[month].items : []), [preparedIncome, month]);
+    const monthIncome = preparedIncome ? preparedIncome.months[month].total : 0;
+    const yearIncome = preparedIncome && shownYear === year ? preparedIncome.total : 0;
+    // "Add income" links open the add sheet already on Income.
+    const addIncomeButton = (
+        <AddExpense fetchExpenses={refresh} initialKind="income">
+            <button type="button" className="xp-chip xp-chip-income">+ Add income</button>
+        </AddExpense>
     );
 
     const dataYears = (yearsIndex || []).map((y) => y.year);
@@ -475,6 +510,7 @@ const ExpenseTracker = () => {
                         maxYear={maxYear}
                         spent={yearSpent}
                         invested={yearInvested}
+                        income={yearIncome}
                         onChange={changeYear}
                         onToday={goToToday}
                         isToday={atToday}
@@ -522,6 +558,8 @@ const ExpenseTracker = () => {
                                         prevMonthSpent={previousMonth.spent}
                                         lastYearSpent={lastYearSameMonth}
                                         budget={budget}
+                                        income={monthIncome}
+                                        incomeAction={addIncomeButton}
                                     />
                                     <div className="xp-grid">
                                         <CategoryBreakdown
@@ -549,9 +587,12 @@ const ExpenseTracker = () => {
                                             month={month}
                                             monthItems={monthItems}
                                             yearItems={prepared.items}
+                                            monthIncome={monthIncomeItems}
+                                            yearIncome={preparedIncome ? preparedIncome.items : []}
                                             filters={filters}
                                             onFiltersChange={setFilters}
                                             onDelete={removeExpense}
+                                            onDeleteIncome={removeIncome}
                                             deletingId={deletingId}
                                         />
                                     </div>
@@ -559,7 +600,10 @@ const ExpenseTracker = () => {
                             ) : (
                                 <>
                                     {summary ? (
-                                        <YearComparison summary={summary} today={today} onSelectMonth={selectMonth} />
+                                        <>
+                                            <YearComparison summary={summary} today={today} onSelectMonth={selectMonth} />
+                                            <IncomeVsSpending summary={summary} today={today} onSelectMonth={selectMonth} addIncome={addIncomeButton} />
+                                        </>
                                     ) : (
                                         <Card title="Year comparison">
                                             <p className="xp-empty">
@@ -585,9 +629,11 @@ const ExpenseTracker = () => {
                 </div>
 
                 <button
+                    type="button"
                     className="analysis-trigger-btn"
                     onClick={() => setShowAnalysis(true)}
-                    title="Financial Analysis"
+                    title="Financial analysis"
+                    aria-label="Open financial analysis"
                 >
                     📊
                 </button>
@@ -602,6 +648,9 @@ const ExpenseTracker = () => {
             <ExpenseAnalysis
                 open={showAnalysis}
                 onClose={() => setShowAnalysis(false)}
+                tz={TIMEZONE}
+                dataVersion={dataVersion}
+                addIncome={addIncomeButton}
             />
 
             {/* Gmail draft messages (Undo after a decline). Sits above the floating buttons on phones. */}

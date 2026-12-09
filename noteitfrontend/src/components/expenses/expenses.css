@@ -1439,6 +1439,110 @@
 
 .xp-draft-sheet .xp-draft-ignore span { overflow-wrap: anywhere; }
 
+/* ─── Income (green "+₹", never counted as spending) ─── */
+.xp-page { --xp-income: #45d19c; --xp-income-mark: #2bb683; }
+.xp-income-text { color: var(--xp-income); }
+.xp-bad-text { color: var(--xp-bad); }
+
+.xp-hero-income {
+  max-width: 560px; /* label and amount stay close enough to read as a pair on wide screens */
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--xp-border);
+}
+
+.xp-hero-income-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--xp-text-2);
+  padding: 2px 0;
+}
+.xp-hero-income-row strong { color: var(--xp-text); font-size: 1rem; white-space: nowrap; }
+.xp-hero-income-row strong.xp-income-text { color: var(--xp-income); }
+.xp-hero-income-note { font-size: 0.76rem; color: var(--xp-text-3); text-align: right; }
+
+.xp-rate { margin-top: 8px; }
+.xp-rate-row { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--xp-text-2); margin-bottom: 6px; }
+.xp-rate-row strong { color: var(--xp-text); font-size: 1rem; }
+/* The 20% guide is a tick on the track; the track stays visible past the fill so the tick reads. */
+.xp-rate-track { position: relative; overflow: visible; height: 8px; border-radius: 4px; }
+.xp-rate-track .xp-progress-fill { border-radius: 4px; }
+.xp-rate-ok { background: var(--xp-income-mark); }
+.xp-rate-warning { background: var(--xp-warning); }
+.xp-rate-critical { background: var(--xp-critical); }
+.xp-rate-target {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.xp-hero-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(69, 209, 156, 0.45);
+  font-size: 0.85rem;
+  color: var(--xp-text-2);
+}
+.xp-hero-nudge > span { flex: 1 1 180px; }
+.xp-nudge-plain { margin-top: 0; }
+
+.xp-page .xp-chip.xp-chip-income {
+  min-height: 40px;
+  padding: 6px 14px;
+  font-weight: 600;
+  border-color: rgba(69, 209, 156, 0.55);
+  background: rgba(69, 209, 156, 0.12);
+  color: var(--xp-income) !important;
+}
+
+.xp-txn-row.income .xp-txn-cat { color: var(--xp-income); opacity: 0.85; }
+
+/* Year view: savings rate per month as tappable chips under the chart (the chart has no % axis). */
+.xp-rate-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 0 4px;
+  scrollbar-width: none;
+}
+.xp-rate-strip::-webkit-scrollbar { display: none; }
+
+.xp-rate-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--xp-border);
+  background: var(--xp-surface);
+  font-size: 0.7rem !important;
+  color: var(--xp-text-3) !important;
+  cursor: pointer;
+}
+.xp-rate-chip strong { font-size: 0.85rem; color: var(--xp-text); }
+.xp-rate-chip-ok strong { color: var(--xp-income); }
+.xp-rate-chip-warning strong { color: var(--xp-warning); }
+.xp-rate-chip-critical strong { color: var(--xp-bad); }
+
+.xp-footnote { margin: 8px 0 0; font-size: 0.74rem; color: var(--xp-text-3); }
+
 /* ─── Larger screens ─── */
 @media (min-width: 576px) {
   .xp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -1,7 +1,7 @@
 /**
  * What the noteit Telegram bot does for linked chats:
  *   /start <code>  link this chat (codes come from Profile → Telegram)
- *   plain text     quick capture → expense / reminder / note, with Undo (and category) buttons
+ *   plain text     quick capture → expense / income / reminder / note, with Undo (and category) buttons
  *   /today /help /note <text> /unlink
  *   inline buttons on captures (undo, category) and on reminders (snooze, done)
  *
@@ -14,7 +14,7 @@
  * Message text is never logged.
  */
 const moment = require("moment-timezone");
-const { User, Remainder, EXPENSE_CATEGORIES } = require("../../config/models");
+const { User, Remainder, EXPENSE_CATEGORIES, INCOME_CATEGORIES } = require("../../config/models");
 const { parseQuick, noteFromText } = require("./parse");
 const { aiParse } = require("./aiParse");
 const capture = require("./capture");
@@ -32,6 +32,8 @@ const HELP = [
     "• spent 450 lunch",
     "• ₹1,200 groceries yesterday",
     "• paid 999 netflix",
+    "• received 50000 salary",
+    "• got 1200 refund",
     "• remind me tomorrow 9am call bank",
     "• remind me in 2 hours to stretch",
     "• remind me every monday 8am gym",
@@ -57,6 +59,9 @@ const OLD_START_REPLY = (chatId) => `Chat ID is: ${chatId}, Please contact Admin
 const ASK_FOR_TIME = 'When should I remind you? Add a time, e.g. "remind me tomorrow 9am call bank" or "remind me in 2 hours to call bank".';
 
 const CATEGORY_LABELS = { Needs: "🧾 Needs", Wants: "🛍️ Wants", Food: "🍔 Food", Investments: "📈 Investments", Others: "📦 Others" };
+const INCOME_LABELS = {
+    Salary: "💼 Salary", Business: "🧑‍💻 Business", "Interest & dividends": "🏦 Interest", Refund: "🔁 Refund", Gift: "🎁 Gift", Other: "📦 Other",
+};
 
 // ─── per-chat rate limit ───────────────────────────────────────────────────
 // In memory: one bot process. Mostly to cap Gemini spend if a chat floods the bot.
@@ -98,6 +103,21 @@ function expenseButtons(e) {
     ];
 }
 
+/** i.date: "YYYY-MM-DD". */
+function incomeText(i) {
+    return ["💰 Income saved", `+${formatAmount(i.amount)} · ${i.description}`, `${i.category} · ${formatDay(i.date)}`].join("\n");
+}
+
+function incomeButtons(i) {
+    const id = String(i._id);
+    const cat = (c) => ({ text: `${c === i.category ? "✓ " : ""}${INCOME_LABELS[c] || c}`, data: `ic:${id}:${INCOME_CATEGORIES.indexOf(c)}` });
+    return [
+        INCOME_CATEGORIES.slice(0, 3).map(cat),
+        INCOME_CATEGORIES.slice(3).map(cat),
+        [{ text: "↩️ Undo", data: `u:i:${id}` }],
+    ];
+}
+
 function reminderSetText(r) {
     const when = formatWhen(r.date);
     const repeat = REPEAT_LABELS[r.repeat];
@@ -107,7 +127,7 @@ function reminderSetText(r) {
 const noteText = (n) => ["📝 Note saved", n.title].join("\n");
 const undoButton = (kind, id) => [[{ text: "↩️ Undo", data: `u:${kind}:${id}` }]];
 
-function todayText({ start, expenses, reminders }) {
+function todayText({ start, expenses, reminders, incomes = [] }) {
     const lines = [`📊 ${start.format("ddd D MMM")}`];
     const spent = expenses.filter((e) => e.category !== "Investments");
     const invested = expenses.filter((e) => e.category === "Investments");
@@ -120,6 +140,10 @@ function todayText({ start, expenses, reminders }) {
         if (invested.length) lines.push(`Invested ${formatAmount(sum(invested))}`);
         expenses.slice(0, 10).forEach((e) => lines.push(`• ${formatAmount(e.cost)} ${e.description || ""} (${e.category})`.replace(/\s+\(/, " (")));
         if (expenses.length > 10) lines.push(`…and ${expenses.length - 10} more`);
+    }
+    if (incomes.length) {
+        lines.push(`Received ${formatAmount(incomes.reduce((t, i) => t + (Number(i.amount) || 0), 0))}`);
+        incomes.slice(0, 5).forEach((i) => lines.push(`• +${formatAmount(i.amount)} ${i.description || ""} (${i.category})`.replace(/\s+\(/, " (")));
     }
 
     lines.push("");
@@ -235,6 +259,12 @@ async function saveCaptured(bot, chatId, user, parsed) {
         const shown = { ...doc.toObject(), date: parsed.date };
         return send(bot, chatId, expenseText(shown), expenseButtons(shown));
     }
+    if (parsed.kind === "income") {
+        const { doc, error } = await capture.createIncome(user, parsed);
+        if (error) return send(bot, chatId, error);
+        const shown = { ...doc.toObject(), date: parsed.date };
+        return send(bot, chatId, incomeText(shown), incomeButtons(shown));
+    }
     if (parsed.kind === "reminder") {
         const { doc, error } = await capture.createReminder(user, parsed);
         if (error) return send(bot, chatId, error === "missing_time" ? ASK_FOR_TIME : error);
@@ -310,10 +340,10 @@ async function onCallback(bot, q) {
     if (!user) return answer("This chat isn't linked to noteit any more.");
 
     let m;
-    if ((m = data.match(/^u:([ern]):([a-f0-9]{24})$/))) {
+    if ((m = data.match(/^u:([erni]):([a-f0-9]{24})$/))) {
         const { error } = await capture.undo(user, m[1], m[2]);
         if (error) return answer(error);
-        const what = { e: "expense removed", r: "reminder deleted", n: "note deleted" }[m[1]];
+        const what = { e: "expense removed", i: "income removed", r: "reminder deleted", n: "note deleted" }[m[1]];
         await edit(bot, msg, `${msg.text || ""}\n\n↩️ Undone — ${what}.`);
         return answer("Undone");
     }
@@ -324,6 +354,15 @@ async function onCallback(bot, q) {
         if (error) return answer(error);
         const shown = { ...doc.toObject(), date: formatDayOf(doc.date) };
         await edit(bot, msg, expenseText(shown), expenseButtons(shown));
+        return answer(`Moved to ${category}`);
+    }
+
+    if ((m = data.match(/^ic:([a-f0-9]{24}):(\d)$/))) {
+        const category = INCOME_CATEGORIES[Number(m[2])];
+        const { doc, error } = await capture.setIncomeCategory(user, m[1], category);
+        if (error) return answer(error);
+        const shown = { ...doc.toObject(), date: formatDayOf(doc.date) };
+        await edit(bot, msg, incomeText(shown), incomeButtons(shown));
         return answer(`Moved to ${category}`);
     }
 

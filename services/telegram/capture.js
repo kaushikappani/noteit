@@ -8,8 +8,10 @@
  * Results are { doc } on success or { error } with a message fit to show the user.
  */
 const moment = require("moment-timezone");
-const { Expenses, Remainder, Note, NoteAccess, NoteHistory, EXPENSE_CATEGORIES } = require("../../config/models");
-const { validateExpenseInput } = require("../../functions/validateExpense");
+const {
+    Expenses, Income, Remainder, Note, NoteAccess, NoteHistory, EXPENSE_CATEGORIES, INCOME_CATEGORIES,
+} = require("../../config/models");
+const { validateExpenseInput, validateIncomeInput } = require("../../functions/validateExpense");
 const { TIME_ZONE } = require("./util");
 
 // Lazy: these pull in Redis and the schedulers, which requiring this module must not start.
@@ -65,6 +67,23 @@ async function createExpense(user, p) {
     return { doc };
 }
 
+async function createIncome(user, p) {
+    const category = INCOME_CATEGORIES.includes(p.category) ? p.category : "Other";
+    // The same checks as POST /api/income/add.
+    const checked = validateIncomeInput({ amount: p.amount, category, description: p.description, date: p.date });
+    if (checked.error) return { error: `Couldn't save that income: ${checked.error}.` };
+
+    const doc = await new Income({
+        user: user._id,
+        amount: checked.value.amount,
+        category,
+        description: checked.value.description || category,
+        date: p.date, // "YYYY-MM-DD", as the add form sends it
+        source: "telegram",
+    }).save();
+    return { doc };
+}
+
 async function createReminder(user, p) {
     if (!p.date) return { error: "missing_time" };
     if (new Date(p.date).getTime() <= Date.now()) return { error: "That time has already passed — try a later one." };
@@ -112,6 +131,27 @@ async function undoExpense(user, id) {
     return { doc };
 }
 
+/** Re-file a Telegram-captured income. Returns { doc } or { error }. */
+async function setIncomeCategory(user, incomeId, category) {
+    if (!INCOME_CATEGORIES.includes(category)) return { error: "Unknown category" };
+    const doc = await Income.findOneAndUpdate(
+        { _id: incomeId, user: user._id, isActive: true, source: "telegram" },
+        { $set: { category } },
+        { new: true }
+    );
+    if (!doc) return { error: "That income was removed." };
+    return { doc };
+}
+
+async function undoIncome(user, id) {
+    const doc = await Income.findOne({ _id: id, user: user._id, source: "telegram" });
+    if (!doc || !doc.isActive) return { error: "Already removed." };
+    if (!withinUndoWindow(doc)) return { error: "Too late to undo here — delete it in noteit." };
+    doc.isActive = false; // soft delete, as the app does
+    await doc.save();
+    return { doc };
+}
+
 async function undoReminder(user, id) {
     const doc = await Remainder.findOne({ _id: id, user: user._id });
     if (!doc) return { error: "Already removed." };
@@ -146,9 +186,9 @@ async function undoNote(user, id) {
     return { doc };
 }
 
-const UNDO = { e: undoExpense, r: undoReminder, n: undoNote };
+const UNDO = { e: undoExpense, i: undoIncome, r: undoReminder, n: undoNote };
 
-/** kind: "e" expense | "r" reminder | "n" note (the callback_data letters). */
+/** kind: "e" expense | "i" income | "r" reminder | "n" note (the callback_data letters). */
 function undo(user, kind, id) {
     const fn = UNDO[kind];
     return fn ? fn(user, id) : Promise.resolve({ error: "Can't undo that." });
@@ -156,11 +196,11 @@ function undo(user, kind, id) {
 
 // ─── /today ────────────────────────────────────────────────────────────────
 
-/** Today's active expenses and the reminders still to come today, in TIME_ZONE. */
+/** Today's active expenses and income, and the reminders still to come today, in TIME_ZONE. */
 async function today(user, now = new Date()) {
     const start = moment(now).tz(TIME_ZONE()).startOf("day");
     const end = start.clone().add(1, "day");
-    const [expenses, reminders] = await Promise.all([
+    const [expenses, reminders, incomes] = await Promise.all([
         Expenses.find({ user: user._id, isActive: true, date: { $gte: start.toDate(), $lt: end.toDate() } })
             .sort({ createdAt: 1 })
             .select("cost category description")
@@ -170,10 +210,14 @@ async function today(user, now = new Date()) {
             .limit(10)
             .populate("note", "title")
             .lean(),
+        Income.find({ user: user._id, isActive: true, date: { $gte: start.toDate(), $lt: end.toDate() } })
+            .sort({ createdAt: 1 })
+            .select("amount category description")
+            .lean(),
     ]);
-    return { start, expenses, reminders };
+    return { start, expenses, reminders, incomes };
 }
 
 module.exports = {
-    createExpense, createReminder, createNote, setExpenseCategory, undo, today,
+    createExpense, createIncome, createReminder, createNote, setExpenseCategory, setIncomeCategory, undo, today,
 };

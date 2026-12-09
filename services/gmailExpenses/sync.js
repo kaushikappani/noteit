@@ -4,7 +4,7 @@
  *   list ids (10-day window) → drop ids the ledger already settled
  *   → headers → guard (mailbox state, Gmail-verified sender, OTP subject)
  *   → body → normalise → guard (OTP body, confusable script)
- *   → model → draft (or skip) → ledger
+ *   → model → expense or income draft (or skip) → ledger
  *
  * Safety properties:
  *   - one run per user at a time (Redis lock with an owner token), at most
@@ -15,7 +15,7 @@
  *     bodies, addresses or tokens.
  */
 const {
-    GmailConnection, ExpenseDraft, GmailSeenMessage, ExpenseCorrection, Expenses,
+    GmailConnection, ExpenseDraft, GmailSeenMessage, ExpenseCorrection, Expenses, Income, User,
 } = require("../../config/models");
 const { getConfig, isConfigured } = require("./config");
 const secretBox = require("./secretBox");
@@ -25,7 +25,7 @@ const guard = require("./guard");
 const { prepareEmailText } = require("./emailText");
 const model = require("./ml/model");
 const { understand } = require("./ml/understand");
-const { buildDraft, thresholdsFrom } = require("./drafts");
+const { draftFrom, nameWords, thresholdsFrom } = require("./drafts");
 const personalMemory = require("./personalMemory");
 const redisOps = require("./redisOps");
 const { GmailSyncError, describe } = require("./errors");
@@ -114,17 +114,21 @@ async function processMessage(uid, generation, gmail, meta, ctx) {
 
     await checkInferenceCaps(uid, ctx.cfg);
     const understood = await understand(text.modelText);
-    const result = buildDraft(understood, {
+    // Debits → expense drafts, credits (salary, interest, refunds) → income drafts.
+    const result = draftFrom(understood, {
         emailDate: new Date(meta.internalDate),
         senderDomain: auth.fromDomain,
         timeZone: ctx.cfg.timeZone,
         thresholds: ctx.thresholds,
         personal: ctx.memory.lookup(understood.embedding),
+        text: text.modelText, // income category words only; never stored
+        selfNames: ctx.selfNames,
     });
     if (!result.draft) return "skipped";
 
     // Accepted before (e.g. the user delinked and linked again): never draft it twice.
     if (await Expenses.exists({ user: uid, sourceRef: meta.id })) return "accepted";
+    if (await Income.exists({ user: uid, sourceRef: meta.id })) return "accepted";
     if (!(await stillLinked(uid, generation))) throw new GmailSyncError("delinked");
 
     const fields = { ...result.draft, generation, expiresAt: new Date(Date.now() + DRAFT_TTL) };
@@ -150,11 +154,14 @@ async function runSync(uid, reason) {
 
     const gmail = googleOAuth.gmailForRefreshToken(refreshToken);
     const manifest = model.getManifest();
+    const owner = await User.findById(uid).select("name").lean();
     const ctx = {
         cfg,
         thresholds: thresholdsFrom(manifest),
         memory: await personalMemory.loadMemory(uid, manifest.version),
         ignored: new Set(conn.ignoredSenders || []),
+        // A credit from an account in the user's own name is a transfer, never an income draft.
+        selfNames: nameWords(owner && owner.name),
     };
 
     const now = Date.now();

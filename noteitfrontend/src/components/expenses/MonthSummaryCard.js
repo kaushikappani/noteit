@@ -1,7 +1,8 @@
 import React from 'react';
 import { Card, Delta } from './ui';
 import {
-    dailySpend, formatINR, isInvestment, MONTHS_LONG, MONTHS_SHORT, monthStatus, pctChange, projectMonth, sumCost,
+    dailySpend, formatINR, formatRate, isInvestment, MONTHS_LONG, MONTHS_SHORT, monthStatus, pctChange, projectMonth,
+    SAVINGS_TARGET, savingsRate, sumCost,
 } from './expenseUtils';
 
 const Tile = ({ label, value, sub }) => (
@@ -38,7 +39,59 @@ const BudgetBar = ({ limit, used, projected, inProgress }) => {
     );
 };
 
-const MonthSummaryCard = ({ year, month, items, today, prevMonthSpent, lastYearSpent, budget }) => {
+// Income, what was saved and the savings rate (invested money is part of what was saved).
+// A month in progress also shows where the rate is heading at the current spending pace.
+const IncomeBlock = ({ income, spent, invested, projected, inProgress }) => {
+    const saved = income - spent;
+    const rate = savingsRate(income, spent);
+    const pace = inProgress ? savingsRate(income, projected) : null;
+    const shown = inProgress ? pace : rate;
+    const fill = Math.max(0, Math.min(shown, 100));
+    const level = shown >= SAVINGS_TARGET ? 'ok' : shown >= 0 ? 'warning' : 'critical';
+    return (
+        <div className="xp-hero-income">
+            <div className="xp-hero-income-row">
+                <span>Income</span>
+                <strong className="xp-income-text">+{formatINR(income)}</strong>
+            </div>
+            <div className="xp-hero-income-row">
+                <span>{inProgress ? 'Saved so far' : 'Saved'}</span>
+                <strong className={saved < 0 ? 'xp-bad-text' : ''}>
+                    {saved < 0 ? '−' : ''}{formatINR(Math.abs(saved))}
+                </strong>
+            </div>
+            {invested > 0 && saved > 0 && (
+                <div className="xp-hero-income-note">including {formatINR(invested)} invested</div>
+            )}
+            <div className="xp-rate">
+                <div className="xp-rate-row">
+                    <span>{inProgress ? 'Savings rate on pace for' : 'Savings rate'}</span>
+                    <strong>{formatRate(shown)}</strong>
+                </div>
+                <div
+                    className="xp-progress xp-rate-track"
+                    role="meter"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(fill)}
+                    aria-label={`Savings rate ${formatRate(shown)}, guide ${SAVINGS_TARGET}%`}
+                >
+                    <span className={`xp-progress-fill xp-rate-${level}`} style={{ width: `${fill}%` }} />
+                    <i className="xp-rate-target" style={{ left: `${SAVINGS_TARGET}%` }} aria-hidden="true" />
+                </div>
+                <div className="xp-budget-note xp-muted">
+                    {shown >= SAVINGS_TARGET
+                        ? `At or above the ${SAVINGS_TARGET}% guide`
+                        : shown < 0
+                            ? `Spending ${inProgress ? 'is on pace to pass' : 'passed'} income by ${formatINR(Math.abs(inProgress ? income - projected : saved))}`
+                            : `${formatINR((SAVINGS_TARGET / 100) * income - (inProgress ? income - projected : saved))} short of the ${SAVINGS_TARGET}% guide`}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const MonthSummaryCard = ({ year, month, items, today, prevMonthSpent, lastYearSpent, budget, income = 0, incomeAction = null }) => {
     const status = monthStatus(year, month, today);
     const inProgress = status === 'current';
     const { spent, projected, elapsed, total } = projectMonth(items, year, month, today);
@@ -62,9 +115,19 @@ const MonthSummaryCard = ({ year, month, items, today, prevMonthSpent, lastYearS
                 spent{invested > 0 && <> · <span className="xp-invest-text">{formatINR(invested)} invested</span></>}
             </div>
 
+            {income > 0 && status !== 'future' && (
+                <IncomeBlock income={income} spent={spent} invested={invested} projected={projected} inProgress={inProgress} />
+            )}
+            {income === 0 && items.length > 0 && status !== 'future' && incomeAction && (
+                <div className="xp-hero-nudge">
+                    <span>Add this month's income to see what you saved.</span>
+                    {incomeAction}
+                </div>
+            )}
+
             {items.length === 0 ? (
                 <p className="xp-empty">
-                    {status === 'future' ? 'This month has not started yet.' : `No expenses recorded in ${MONTHS_LONG[month]} ${year}.`}
+                    {status === 'future' ? 'This month has not started yet.' : `No expenses recorded in ${MONTHS_LONG[month]} ${year}${income > 0 ? ' yet' : ''}.`}
                 </p>
             ) : (
                 comparePct !== null && (

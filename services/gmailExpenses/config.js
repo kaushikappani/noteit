@@ -11,9 +11,16 @@ const SCOPE_GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly";
 // The only categories the expense module knows (frontend KNOWN_CATEGORIES).
 const CATEGORIES = ["Needs", "Wants", "Food", "Investments", "Others"];
 
-// Transaction types the model can return that become drafts. Everything else
-// (income, refunds, statements, receipts, non-financial…) is skipped.
+// Transaction types the model can return that become expense drafts.
 const DRAFT_TYPES = ["EXPENSE", "BILL_PAYMENT", "INVESTMENT"];
+
+// Types that become income drafts (accepted into Income, not Expenses). A REFUND is filed as
+// income in the Refund category. Everything else (reversals, failed or pending transactions,
+// statements, receipts, non-financial…) is skipped.
+const INCOME_DRAFT_TYPES = ["INCOME", "REFUND"];
+
+// Income categories (config/models.js INCOME_CATEGORIES).
+const INCOME_CATEGORIES = ["Salary", "Business", "Interest & dividends", "Refund", "Gift", "Other"];
 
 function intEnv(name, fallback, min, max) {
     const raw = process.env[name];
@@ -78,4 +85,6 @@ function isConfigured() {
     return true;
 }
 
-module.exports = { SCOPE_GMAIL_READONLY, CATEGORIES, DRAFT_TYPES, getConfig, isConfigured, validRedirectUri };
+module.exports = {
+    SCOPE_GMAIL_READONLY, CATEGORIES, DRAFT_TYPES, INCOME_DRAFT_TYPES, INCOME_CATEGORIES, getConfig, isConfigured, validRedirectUri,
+};

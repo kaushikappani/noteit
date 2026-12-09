@@ -8,6 +8,7 @@
  *     { kind: "note",     title, text }                                  text = everything after "note:"
  *     { kind: "reminder", description, date: Date | null, repeat }       date null: no time in the message
  *     { kind: "expense",  cost, description, category, date: "YYYY-MM-DD" }
+ *     { kind: "income",   amount, description, category, date: "YYYY-MM-DD" }
  *     null — no rule matched; the caller asks Gemini.
  *
  * Handled shapes (case-insensitive):
@@ -17,6 +18,7 @@
  *   remind me daily 7am / every weekday 9am / tonight / at 6pm / on friday evening …
  *   spent 450 lunch    paid 999 netflix    450 lunch    ₹1,200 groceries yesterday
  *   lunch ₹450 / uber 230rs (amount last needs a currency mark)    2k rent
+ *   received 50000 salary    got 1200 refund    salary 85k    +5000 freelance    85k salary
  */
 const moment = require("moment-timezone");
 
@@ -341,6 +343,65 @@ function parseExpense(text, now, tz) {
     return null;
 }
 
+// ─── income ────────────────────────────────────────────────────────────────
+// Money that came in. Only clear shapes: an income verb ("received", "credited", "earned"), a
+// leading "+", or an income word right next to the amount ("salary 85k", "1200 refund").
+// "got" is also how people log purchases ("got coffee 150"), so it needs an income word too.
+const INCOME_CATEGORY_WORDS = [
+    ["Salary", /\b(salary|sal|payroll|pay\s*check|paycheck|stipend|bonus|incentive|wages)\b/i],
+    ["Interest & dividends", /\b(interest|dividends?|fd\s+maturity|coupon)\b/i],
+    ["Refund", /\b(refund(?:ed)?|cash\s*back|cashback|reimburse(?:ment|d)?|reversal|deposit\s+back)\b/i],
+    ["Gift", /\b(gift(?:ed)?|birthday|shagun|wedding)\b/i],
+    ["Business", /\b(freelance|freelancing|client|invoice|consulting|business|sales?|project|commission|side\s+gig)\b/i],
+];
+const INCOME_HINT = /\b(salary|sal|payroll|stipend|bonus|incentive|wages|interest|dividends?|refund(?:ed)?|cash\s*back|cashback|reimburse(?:ment|d)?|gift|freelance|client|invoice|income)\b/i;
+const STRONG_IN = String.raw`(?:received|recieved|recd|rcvd|credited|earned|income)`;
+const LEAD_IN = String.raw`(salary|bonus|stipend|refund|cash\s*back|cashback|dividends?|reimbursement)`;
+
+function guessIncomeCategory(description) {
+    const hit = INCOME_CATEGORY_WORDS.find(([, re]) => re.test(description || ""));
+    return hit ? hit[0] : "Other";
+}
+
+const INCOME_FORMS = [
+    // +5000 freelance
+    { re: new RegExp(String.raw`^\+\s*${AMOUNT}\s+${LINK}(.+)$`, "i"), amount: 1, desc: 4 },
+    // received 50000 salary / credited ₹85,000 / got 1200 refund
+    { re: new RegExp(String.raw`^${STRONG_IN}\s+(?:of\s+)?${AMOUNT}(?:\s+(?:as\s+)?(.+))?$`, "i"), amount: 1, desc: 4 },
+    { re: new RegExp(String.raw`^got\s+(?:of\s+)?${AMOUNT}\s+(?:as\s+)?(.+)$`, "i"), amount: 1, desc: 4, needsHint: true },
+    // received salary 85000 / received from client 5000 / got refund of 1200 (amount last: "received
+    // parcel 500" is not income, so these need an income word or "from …")
+    { re: new RegExp(String.raw`^${STRONG_IN}\s+(?:(?:a|my|the)\s+)?(.+?)\s+(?:of\s+)?${AMOUNT}$`, "i"), amount: 2, desc: 1, needsHint: true },
+    { re: new RegExp(String.raw`^got\s+(?:(?:a|my|the)\s+)?(.+?)\s+(?:of\s+)?${AMOUNT}$`, "i"), amount: 2, desc: 1, needsHint: true },
+    // salary 85k / salary credited 85000 / refund 1200 amazon / bonus ₹20,000
+    { re: new RegExp(String.raw`^${LEAD_IN}(?:\s+(?:credited|received|recd|rcvd|came\s+in))?\s+(?:of\s+)?${AMOUNT}(?:\s+(.+))?$`, "i"), lead: 1, amount: 2, desc: 5 },
+    // 85k salary / ₹1,200 refund from amazon
+    { re: new RegExp(String.raw`^${AMOUNT}\s+(${LEAD_IN}\b.*)$`, "i"), amount: 1, desc: 4 },
+];
+
+function parseIncome(text, now, tz) {
+    for (const form of INCOME_FORMS) {
+        const m = text.match(form.re);
+        if (!m) continue;
+        const [int, frac, k] = [m[form.amount], m[form.amount + 1], m[form.amount + 2]];
+        const rest = (m[form.desc] || "").trim();
+        // "salary 15000 to the maid", "bonus 2000 to driver": money going out.
+        if (/^(?:to|paid)\b/i.test(rest) || /\b(?:salary|bonus)\s+(?:to|paid)\b/i.test(rest)) return null;
+        const raw = form.lead ? `${m[form.lead]} ${rest}` : rest;
+        if (form.needsHint && !INCOME_HINT.test(raw) && !/^from\b/i.test(raw)) return null;
+        if (raw && NOT_AN_AMOUNT.test(raw)) return null;
+        const amount = Math.round(amountFrom(int, frac, k) * 100) / 100;
+        if (!(amount > 0 && amount <= 1e9)) return null;
+
+        const st = { s: ` ${raw} ` };
+        const date = takePastDate(st, now, tz);
+        const category = guessIncomeCategory(raw);
+        const description = cleanText(st.s).slice(0, 200) || category;
+        return { kind: "income", amount, description, category, date };
+    }
+    return null;
+}
+
 // ─── entry point ───────────────────────────────────────────────────────────
 function parseQuick(text, { now = new Date(), tz = DEFAULT_TZ } = {}) {
     const t = String(text || "").trim();
@@ -354,7 +415,8 @@ function parseQuick(text, { now = new Date(), tz = DEFAULT_TZ } = {}) {
 
     // An expense is one short line; anything longer is left to Gemini.
     if (/\n/.test(t) || t.length > 200) return null;
-    return parseExpense(t.replace(/\s+/g, " "), now, tz);
+    const line = t.replace(/\s+/g, " ");
+    return parseIncome(line, now, tz) || parseExpense(line, now, tz);
 }
 
-module.exports = { parseQuick, noteFromText, guessCategory };
+module.exports = { parseQuick, noteFromText, guessCategory, guessIncomeCategory };
