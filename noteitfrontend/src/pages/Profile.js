@@ -15,6 +15,7 @@ import SessionsCard from '../components/SessionsCard';
 import GmailLinkCard from '../components/GmailLinkCard';
 import TelegramLinkCard from '../components/TelegramLinkCard';
 import AccountCard from '../components/AccountCard';
+import AppLockCard from '../components/AppLockCard';
 import { prepareReceiptImage } from '../components/expenses/ReceiptImage';
 import './profile.css';
 
@@ -368,6 +369,7 @@ const Profile = () => {
                         <TelegramLinkCard />
 
                         <h2 className="pf-group">Security</h2>
+                        <AppLockCard user={user} />
                         <SessionsCard />
 
                         <AccountCard user={user} />

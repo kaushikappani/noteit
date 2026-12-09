@@ -1,0 +1,211 @@
+/*
+ * App lock screen (components/AppLock.js) and the privacy cover (utils/appLock.js). Design
+ * language of Notes v2 (see the top of NotesV2.css): dark surfaces, hairline borders, the
+ * #667eea → #764ba2 accent, 12–18px radii.
+ *
+ * Stacking: above everything the app has — the tab bar (1035), MUI modals (1300) and the editor
+ * menus App.css lifts to 100000. The cover goes higher still: while the page is hidden it hides
+ * the lock screen too, which is fine.
+ */
+
+.nit-lock {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2147483000;
+  display: flex;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px))
+    calc(20px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(118, 75, 162, 0.32) 0%, rgba(102, 126, 234, 0.1) 45%, transparent 75%),
+    #17171c;
+  color: rgba(255, 255, 255, 0.94);
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.nit-lock:focus {
+  outline: none; /* focused as a whole on touch screens (AppLock.js) */
+}
+
+/* Phones: brand in the middle, actions low where the thumb is. */
+.nit-lock-inner {
+  width: 100%;
+  max-width: 360px;
+  min-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.nit-lock-brand {
+  margin: auto 0;
+  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.nit-lock-icon {
+  width: 76px;
+  height: 76px;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.nit-lock-name {
+  margin: 18px 0 6px;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: inherit;
+}
+.nit-lock-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.nit-lock-sub svg {
+  font-size: 0.8rem;
+  color: #b8b0ff;
+}
+.nit-lock-who {
+  margin: 14px 0 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 0.85rem;
+}
+
+.nit-lock-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nit-lock-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(102, 126, 234, 0.28);
+  transition: filter 0.15s, transform 0.1s;
+}
+.nit-lock-btn svg {
+  font-size: 1.35rem;
+}
+.nit-lock-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.nit-lock-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.nit-lock-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.nit-lock-alt {
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: #b8b0ff;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nit-lock-alt:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+.nit-lock-alt:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.nit-lock-btn:focus-visible,
+.nit-lock-alt:focus-visible {
+  outline: 2px solid #b8b0ff;
+  outline-offset: 3px;
+}
+.nit-lock-hint {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.78rem;
+}
+.nit-lock-error {
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(244, 140, 140, 0.1);
+  border: 1px solid rgba(244, 140, 140, 0.25);
+  color: #f48c8c;
+  font-size: 0.88rem;
+}
+
+/* Wider screens: one centred stack. */
+@media (min-width: 900px) {
+  .nit-lock-inner {
+    min-height: 0;
+    margin: auto;
+  }
+  .nit-lock-brand {
+    margin: 0;
+    padding: 0 0 36px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nit-lock-inner {
+    animation: nit-lock-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes nit-lock-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Privacy cover: on <body> while the page is hidden and the lock is on, so the app switcher's
+   snapshot shows this instead of notes or amounts. Off again the moment the page is visible. */
+body.nit-applock-cover::after {
+  content: "NoteIt";
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #17171c;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 1.4rem;
+  font-weight: 700;
+}

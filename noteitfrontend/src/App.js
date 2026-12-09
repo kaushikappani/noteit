@@ -22,6 +22,7 @@ import EditionView from './marketdesk/pages/EditionView';
 import MarketDeskSettings from './marketdesk/pages/MarketDeskSettings';
 import MobileTabBar from './components/MobileTabBar';
 import OfflineBanner from './components/OfflineBanner';
+import AppLock from './components/AppLock';
 
 // No state here: the inline `component={() => …}` routes below would remount their page on
 // every re-render of App. The tab bar and the banner keep their own state.
@@ -59,6 +60,8 @@ function App() {
       {/* App chrome on every route; each decides for itself when to show. */}
       <MobileTabBar />
       <OfflineBanner />
+      {/* Opt-in fingerprint/face lock over all of the above (utils/appLock.js). */}
+      <AppLock />
     </BrowserRouter>
   );
 }
