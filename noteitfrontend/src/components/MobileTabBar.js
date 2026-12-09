@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useLayoutEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { Person, PersonFill, PiggyBank, PiggyBankFill, Stars, Sticky, StickyFill, Wallet, WalletFill } from "react-bootstrap-icons";
+import { HouseDoor, HouseDoorFill, PiggyBank, PiggyBankFill, Stars, Sticky, StickyFill, Wallet, WalletFill } from "react-bootstrap-icons";
 import useKeyboardOpen from "../utils/useKeyboardOpen";
 import { ensureUserInfo } from "../utils/session";
 import "./MobileTabBar.css";
@@ -13,12 +13,14 @@ const TABBAR_H = "calc(60px + env(safe-area-inset-bottom, 0px))";
 // Notes v2 shows an open note full-screen on phones under this hash (NOTE_HASH in pages/NotesV2.js).
 const NOTE_HASH = "#note";
 
+// Five tabs fit a phone; Profile moved off the bar when Home came in — it is the avatar on Home
+// (and in the navbar on wider screens). /profile itself still shows the bar, with no tab lit.
 const TABS = [
+    { to: "/home", label: "Home", icon: HouseDoor, activeIcon: HouseDoorFill, paths: ["/home"] },
     { to: "/notesv2", label: "Notes", icon: Sticky, activeIcon: StickyFill, paths: ["/notesv2", "/notes", "/archived", "/createnote"] },
     { to: "/expensetracker", label: "Expenses", icon: Wallet, activeIcon: WalletFill, paths: ["/expensetracker"] },
     { to: "/genai", label: "Ask AI", icon: Stars, activeIcon: Stars, paths: ["/genai"] },
     { to: "/stock/portfolio", label: "Portfolio", icon: PiggyBank, activeIcon: PiggyBankFill, paths: ["/stock/portfolio", "/tradebook", "/stock/screener"] },
-    { to: "/profile", label: "Profile", icon: Person, activeIcon: PersonFill, paths: ["/profile"] },
 ];
 
 // Signed-out and stand-alone screens get no app navigation; every other route does, so a new

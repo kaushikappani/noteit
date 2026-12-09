@@ -28,7 +28,7 @@ const Landingpage = ({ history }) => {
             authData.platform = isMobile ? "mobile" : "web"; 
             const { data } = await axios.post("/api/users/login", authData, config)
             localStorage.setItem('userInfo', JSON.stringify(data))
-            history.push("/notesv2")
+            history.push("/home")
             setLoading(false);
         } catch (e) {
             setError(e.response ? e.response.data.message : "Error occured please try again");
@@ -44,7 +44,7 @@ const Landingpage = ({ history }) => {
             // Signed in by cookie, not by this form: put back the userInfo entry the client-side
             // gates read (MarketDesk said "Sign in required" without it).
             await ensureUserInfo();
-            history.push("/notesv2");
+            history.push("/home");
             
         } catch (err) {
             

@@ -17,31 +17,35 @@ const { inlineKeyboard, clip, describeError, formatWhen } = require("./util");
 // Snooze presets offered on Telegram (a subset of what reminderActions accepts).
 const SNOOZE_PRESETS = ["15m", "1h", "tomorrow"];
 
-/** The message body — the same lines as the web push. */
-function reminderText(reminder, { late = false, occurrence } = {}) {
+/** The message body — the same lines as the web push. `place`: a location reminder's arrival. */
+function reminderText(reminder, { late = false, occurrence, place } = {}) {
     const noteTitle = reminder.note && reminder.note.title;
-    const lines = [late ? "⏰ Missed reminder" : "⏰ Reminder", reminder.description || noteTitle || "Reminder"];
+    const head = place ? "📍 Reminder" : late ? "⏰ Missed reminder" : "⏰ Reminder";
+    const lines = [head, reminder.description || noteTitle || "Reminder"];
+    if (place) lines.push(`You're near ${place}`);
     if (noteTitle && noteTitle !== reminder.description) lines.push(`📝 ${noteTitle}`);
-    if (late) lines.push(`(was due ${formatWhen(occurrence || reminder.date)})`);
+    if (late && !place) lines.push(`(was due ${formatWhen(occurrence || reminder.date)})`);
     return lines.join("\n");
 }
 
 /**
  * Callback data: "s:<id>:<preset>" snooze; "d:<id>:<unix seconds>" done, carrying the
  * occurrence that rang so completing a repeating reminder never skips a later one.
- * At most 37 bytes.
+ * At most 37 bytes. A place reminder has no time to snooze to, so it only gets Done.
  */
-function reminderButtons(id, occurrence) {
+function reminderButtons(id, occurrence, { place = false } = {}) {
     const at = occurrence && !Number.isNaN(new Date(occurrence).getTime())
         ? `:${Math.floor(new Date(occurrence).getTime() / 1000)}`
         : "";
+    const done = [{ text: "✅ Done", data: `d:${id}${at}` }];
+    if (place) return [done];
     return [
         [
             { text: "💤 Snooze 15m", data: `s:${id}:15m` },
             { text: "1h", data: `s:${id}:1h` },
             { text: "Tomorrow", data: `s:${id}:tomorrow` },
         ],
-        [{ text: "✅ Done", data: `d:${id}${at}` }],
+        done,
     ];
 }
 
@@ -54,7 +58,7 @@ async function sendReminder(reminder, user, opts = {}) {
         if (!link) return false;
         const occurrence = (opts && opts.occurrence) || reminder.date;
         await bot.sendMessage(link.chatId, clip(reminderText(reminder, { ...opts, occurrence })), {
-            reply_markup: inlineKeyboard(reminderButtons(reminder._id, occurrence)),
+            reply_markup: inlineKeyboard(reminderButtons(reminder._id, occurrence, { place: !!opts.place })),
         });
         return true;
     } catch (err) {

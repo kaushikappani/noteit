@@ -450,10 +450,12 @@ async function getReminders(user, args) {
     const reminders = list.map((r) => ({
         id: String(r._id),
         description: String(r.description || "").slice(0, 200),
-        when: localWhen(r.date),
+        // A location reminder has a place instead of a time: it rings when the user gets there.
+        when: r.location ? `When near ${r.location.name}` : localWhen(r.date),
         date: localDay(r.date),
+        place: r.location ? r.location.name : undefined,
         repeat: r.repeat && r.repeat !== "none" ? r.repeat : undefined,
-        overdue: scope === "upcoming" && new Date(r.date).getTime() < now ? true : undefined,
+        overdue: scope === "upcoming" && r.date && new Date(r.date).getTime() < now ? true : undefined,
         note: r.note && r.note.title ? r.note.title : undefined,
     }));
 

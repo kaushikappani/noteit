@@ -1,0 +1,513 @@
+/*
+ * Home (/home). Design language of Notes v2 / expenses (see the top of NotesV2.css): dark
+ * surfaces, hairline borders, muted metadata, the #667eea → #764ba2 accent, 12–18px radii.
+ * Every class is prefixed hm-.
+ */
+
+.hm-page {
+  --hm-surface: rgba(255, 255, 255, 0.045);
+  --hm-surface-2: rgba(255, 255, 255, 0.075);
+  --hm-border: rgba(255, 255, 255, 0.09);
+  --hm-text: rgba(255, 255, 255, 0.94);
+  --hm-text-2: rgba(255, 255, 255, 0.64);
+  --hm-text-3: rgba(255, 255, 255, 0.5);
+  --hm-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --hm-accent-text: #b8b0ff;
+  --hm-accent-tint: rgba(122, 111, 240, 0.16);
+  --hm-good: #6fd472;
+  --hm-bad: #f48c8c;
+  --hm-warn: #fbb315;
+  color: var(--hm-text);
+  display: flow-root; /* contains the header wrapper's margin */
+}
+.hm-page button {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.hm-page a {
+  color: var(--hm-accent-text);
+}
+.hm-page a:hover {
+  color: #d9d4ff;
+}
+
+.hm-main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 4px calc(14px + env(safe-area-inset-right, 0px)) 32px calc(14px + env(safe-area-inset-left, 0px));
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.hm-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 2px 16px;
+}
+.hm-date {
+  margin: 0 0 2px;
+  font-size: 0.84rem;
+  color: var(--hm-text-3);
+}
+.hm-greeting {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.hm-avatar {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hm-accent);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 0 0 3px rgba(122, 111, 240, 0.25);
+}
+.hm-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+/* the navbar on wide screens already has the avatar */
+@media (min-width: 900px) {
+  .hm-avatar {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- quick actions */
+
+.hm-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.hm-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 12px 6px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--hm-border);
+  background: var(--hm-surface);
+  color: var(--hm-text);
+  text-decoration: none;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.hm-action:hover {
+  background: var(--hm-surface-2);
+  color: var(--hm-text);
+  text-decoration: none;
+}
+.hm-action:active {
+  transform: scale(0.97);
+}
+.hm-action:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
+}
+.hm-action-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+  color: #fff;
+  background: var(--hm-accent);
+}
+.hm-action.expense .hm-action-icon {
+  background: linear-gradient(135deg, #2fb36a 0%, #1f8f8f 100%);
+}
+.hm-action.reminder .hm-action-icon {
+  background: linear-gradient(135deg, #f0a537 0%, #e2643b 100%);
+}
+.hm-action.ai .hm-action-icon {
+  background: linear-gradient(135deg, #e24d8b 0%, #7a4ad8 100%);
+}
+.hm-action-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.hm-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+@media (min-width: 720px) {
+  .hm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hm-notes {
+    grid-row: span 2;
+  }
+}
+.hm-card {
+  min-width: 0;
+  padding: 14px 14px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--hm-border);
+  background: var(--hm-surface);
+}
+.hm-card.hm-attention {
+  border-color: rgba(244, 140, 140, 0.35);
+}
+.hm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.hm-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.hm-card-title svg {
+  color: var(--hm-accent-text);
+}
+.hm-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hm-card-link:hover {
+  background: var(--hm-surface-2);
+  text-decoration: none;
+}
+.hm-empty,
+.hm-error {
+  margin: 4px 0 6px;
+  font-size: 0.9rem;
+  color: var(--hm-text-2);
+}
+.hm-error {
+  color: var(--hm-bad);
+}
+.hm-muted {
+  color: var(--hm-text-3);
+}
+.hm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hm-more {
+  padding: 6px 4px 0;
+  font-size: 0.86rem;
+}
+
+/* reminders */
+.hm-rem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--hm-border);
+}
+.hm-rem.overdue {
+  border-color: rgba(244, 140, 140, 0.4);
+}
+.hm-rem-done,
+.hm-rem-pin {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: 2px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hm-accent-text);
+  cursor: pointer;
+}
+.hm-rem-done svg {
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  color: transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.hm-rem-done:hover svg,
+.hm-rem-done:focus-visible svg {
+  color: #fff;
+  border-color: #9d95ff;
+}
+.hm-rem-done:disabled {
+  opacity: 0.5;
+}
+.hm-rem-pin {
+  cursor: default;
+}
+.hm-rem-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px 6px 4px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.hm-rem-text {
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.hm-rem-when {
+  font-size: 0.8rem;
+  color: var(--hm-text-2);
+}
+.hm-rem-when em {
+  font-style: normal;
+  color: var(--hm-text-3);
+}
+.hm-rem.overdue .hm-rem-when {
+  color: var(--hm-bad);
+}
+
+/* this month */
+.hm-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.hm-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--hm-border);
+}
+.hm-tile-label {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hm-text-3);
+}
+.hm-tile-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hm-tile-value.invest {
+  color: #3fcf55;
+}
+.hm-tile-value.up {
+  color: var(--hm-good);
+}
+.hm-tile-value.down {
+  color: var(--hm-bad);
+}
+.hm-tile-sub {
+  font-size: 0.78rem;
+  color: var(--hm-text-2);
+}
+.hm-budget {
+  margin-top: 10px;
+}
+.hm-budget-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.84rem;
+}
+.hm-progress {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.hm-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hm-accent);
+  transition: width 0.6s ease;
+}
+.hm-progress-fill.warn {
+  background: var(--hm-warn);
+}
+.hm-progress-fill.over {
+  background: #dc3c3d;
+}
+.hm-drafts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(122, 111, 240, 0.35);
+  background: var(--hm-accent-tint);
+  color: var(--hm-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.hm-drafts:hover {
+  color: var(--hm-text);
+  text-decoration: none;
+  filter: brightness(1.1);
+}
+
+/* notes */
+.hm-note {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--hm-border);
+  background: rgba(0, 0, 0, 0.16);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.hm-note:hover {
+  background: var(--hm-surface-2);
+}
+.hm-note-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hm-accent-tint);
+  color: var(--hm-accent-text);
+}
+.hm-note-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hm-note-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-note-preview {
+  font-size: 0.8rem;
+  color: var(--hm-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-note-time {
+  flex: none;
+  font-size: 0.74rem;
+  color: var(--hm-text-3);
+  white-space: nowrap;
+}
+
+/* loading */
+.hm-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0 4px;
+}
+.hm-skel-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.06));
+  background-size: 200% 100%;
+  animation: hm-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes hm-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hm-skel-line,
+  .hm-progress-fill {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* phones */
+@media (max-width: 899.98px) {
+  .hm-main {
+    padding-top: 8px;
+  }
+  .hm-greeting {
+    font-size: 1.45rem;
+  }
+  .hm-actions {
+    gap: 8px;
+  }
+  .hm-action {
+    min-height: 80px;
+    padding: 10px 4px 8px;
+  }
+  .hm-action-label {
+    font-size: 0.74rem;
+  }
+}

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { Card, Button, Modal, Form, ListGroup } from "react-bootstrap";
 import { ArrowRepeat, PlusCircle } from "react-bootstrap-icons";
-import { REPEAT_OPTIONS, isRepeating, repeatLabel } from "./notesv2/reminderUtils";
+import { REPEAT_OPTIONS, isPlace, isRepeating, repeatLabel } from "./notesv2/reminderUtils";
 
 
 import './css/Remainders.css'; // Import custom CSS
@@ -89,7 +89,7 @@ const RemindersCard = () => {
                                                 <ArrowRepeat aria-hidden="true" /> {repeatLabel(reminder.repeat)} · next{" "}
                                             </span>
                                         )}
-                                        {new Date(reminder.date).toLocaleString()}
+                                        {isPlace(reminder) ? `📍 At ${reminder.location.name}` : new Date(reminder.date).toLocaleString()}
                                     </small>
                                 </div>
                             </ListGroup.Item>

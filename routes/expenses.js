@@ -1,8 +1,10 @@
 const express = require("express");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const moment = require("moment-timezone");
 const { protect } = require("../middleware/protect");
-const { browserOnly, rejectCrossSite } = require("../middleware/browserSession");
+const { browserOnly, rejectCrossSite, userRateLimit } = require("../middleware/browserSession");
+const { parseTransactionText, normalise: normaliseMessage, MAX_TEXT: MAX_MESSAGE_TEXT } = require("../functions/smsParse");
 const { Expenses, ExpenseDraft, GmailSeenMessage, ExpenseBudget, EXPENSE_CATEGORIES } = require("../config/models");
 const { validateExpenseInput } = require("../functions/validateExpense");
 const {
@@ -376,6 +378,53 @@ router.delete("/drafts/:id", draftGuards, async (req, res) => {
         return res.status(200).json({ declined: true });
     } catch (e) {
         return res.status(500).json({ message: "Could not decline the draft" });
+    }
+});
+
+// ─── Import from a bank / UPI message ────────────────────────────────────────
+// Website/app sessions only, JSON bodies, no cross-site requests, rate-limited per user.
+//   POST /api/expenses/import/parse { text, tz? } → the fields the message yields (functions/smsParse.js),
+//                                                   422 { message, reason } when it isn't a payment
+//   POST /api/expenses/import/save  { cost, category, description, date, text? } → 201 the expense
+// The message is read by rules on this server (never an AI service) and never stored: only a
+// hash of it (sourceRef) stays with the expense, so sharing the same SMS twice can't add it twice.
+
+const importGuards = [...appOnly, userRateLimit({ name: "message_import", max: 60, windowSeconds: 600 })];
+const readMessage = (body) => (body && typeof body.text === "string" ? body.text.slice(0, MAX_MESSAGE_TEXT) : "");
+const messageRef = (userId, text) =>
+    `sms:${crypto.createHash("sha256").update(`${userId}:${normaliseMessage(text).toLowerCase()}`).digest("hex")}`;
+
+router.post("/import/parse", importGuards, (req, res) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const text = readMessage(body);
+    if (!text.trim()) return res.status(400).json({ message: "Paste the text of a bank or UPI message." });
+    const tz = typeof body.tz === "string" && body.tz ? resolveTimezone(body.tz) : timeZone();
+    const parsed = parseTransactionText(text, { tz });
+    if (!parsed.ok) return res.status(422).json({ message: parsed.message, reason: parsed.reason });
+    return res.status(200).json(parsed);
+});
+
+router.post("/import/save", importGuards, async (req, res) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const checked = validateExpenseInput(
+        { cost: body.cost, category: body.category, description: body.description, date: body.date },
+        { strict: true },
+    );
+    if (checked.error) return res.status(400).json({ message: checked.error });
+    const text = readMessage(body);
+    const doc = { user: req.user._id, ...checked.value, source: "sms" };
+    if (text.trim()) doc.sourceRef = messageRef(req.user._id, text);
+
+    try {
+        const expense = await Expenses.create(doc);
+        checkBudgetAlerts(req.user._id); // fire-and-forget, never throws
+        const saved = expense.toObject();
+        delete saved.user;
+        delete saved.sourceRef;
+        return res.status(201).json(saved);
+    } catch (e) {
+        if (e && e.code === 11000) return res.status(409).json({ message: "This message was already added as an expense." });
+        return res.status(400).json({ message: (e && e.message) || "Could not save the expense" });
     }
 });
 

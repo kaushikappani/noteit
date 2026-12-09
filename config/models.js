@@ -162,7 +162,7 @@ const expensesModel = mongoose.Schema({
   // message id in sourceRef, so the same email can never become two expenses.
   source: {
     type: String,
-    enum: ["manual", "gmail", "telegram", "receipt"],
+    enum: ["manual", "gmail", "telegram", "receipt", "sms"],
     default: "manual",
   },
   sourceRef: {
@@ -301,6 +301,17 @@ const TelegramLink = mongoose.model("TelegramLink", telegramLinkModel);
 
 const REMINDER_REPEATS = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
 
+// A reminder tied to a place instead of a time ("when I get to the office"). The app checks the
+// phone's position while it is open and calls POST /api/remainders/:id/arrive when it is within
+// `radius` metres; `every` keeps the reminder after it rings so it rings on every arrival.
+const reminderLocationModel = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 120 },
+  lat: { type: Number, required: true, min: -90, max: 90 },
+  lng: { type: Number, required: true, min: -180, max: 180 },
+  radius: { type: Number, required: true, min: 50, max: 5000 },
+  every: { type: Boolean, default: false },
+}, { _id: false });
+
 const remainderModel = mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
@@ -308,8 +319,13 @@ const remainderModel = mongoose.Schema({
     ref: "User",
   },
   date: {
+    // When it rings. A location reminder has no time: it rings on arrival instead.
     type: Date,
-    required:true,
+    required: function () { return !this.location; },
+    default: null,
+  }, location: {
+    type: reminderLocationModel,
+    default: null,
   }, description: {
     type:String,
   }, note: {

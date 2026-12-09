@@ -28,25 +28,42 @@
     ],
     "shortcuts": [
         {
-            "name": "Notes",
-            "short_name": "Notes",
-            "description": "Your notes and reminders",
-            "url": "/notesv2",
+            "name": "New note",
+            "short_name": "New note",
+            "description": "Start writing a new note",
+            "url": "/notesv2?new=1&source=shortcut",
             "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
         },
         {
-            "name": "Expenses",
-            "short_name": "Expenses",
-            "description": "Add and review expenses",
-            "url": "/expensetracker",
+            "name": "Add expense",
+            "short_name": "Add expense",
+            "description": "Record an expense",
+            "url": "/expensetracker?add=1&source=shortcut",
+            "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
+        },
+        {
+            "name": "New reminder",
+            "short_name": "Reminder",
+            "description": "Set a reminder for a time or a place",
+            "url": "/notesv2?view=reminders&new=1&source=shortcut",
             "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
         },
         {
             "name": "Ask AI",
             "short_name": "Ask AI",
             "description": "Ask the NoteIt AI assistant",
-            "url": "/genai",
+            "url": "/genai?source=shortcut",
             "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
         }
-    ]
+    ],
+    "share_target": {
+        "action": "/expensetracker",
+        "method": "GET",
+        "enctype": "application/x-www-form-urlencoded",
+        "params": {
+            "title": "title",
+            "text": "text",
+            "url": "url"
+        }
+    }
 }

@@ -16,3 +16,16 @@ Frontend - React
 Backend  - Nodejs
 Database - MongoDB
 Cache    - Redis
+
+## Features added in this round
+
+| Feature | Where |
+|---|---|
+| Full-text note search with filters (scope, label, colour, date; ranked, with snippets) | `GET /api/notes/search` — `functions/noteSearch.js`, Notes v2 search box |
+| Phone formatting bar for the note editor (replaces the SunEditor toolbar under 900px) | `noteitfrontend/src/components/notesv2/MobileFormatBar.js` |
+| Reminders at a place (ring when NoteIt is open within a radius; once or every time) | `location` on `POST/PUT /api/remainders`, `GET /api/remainders/places` (OpenStreetMap proxy, `functions/places.js`), `POST /api/remainders/:id/arrive`, `components/LocationReminders.js` |
+| Expense from a bank / UPI message (paste, Android share target, iPhone Shortcut link) | `POST /api/expenses/import/parse` + `/save` — `functions/smsParse.js` (rules only, nothing sent to an AI service, text not stored) |
+| Home dashboard | `/home` — `noteitfrontend/src/pages/Home.js` |
+| App shortcuts (New note, Add expense, New reminder, Ask AI) and share-to-NoteIt | `noteitfrontend/public/manifest.json`; Profile → Shortcuts lists the deep links for iPhone Shortcuts |
+
+Platform notes: web apps cannot read SMS or watch location in the background on either iOS or Android, and iOS Safari has no Web Share Target, so on iPhone messages are pasted (or sent through a Shortcut) and place reminders ring while the app is open.

@@ -207,3 +207,181 @@
     padding-left: 10px;
   }
 }
+
+/* ---------- place reminders (ReminderSheet "At a place", RemindersView rows) ---------- */
+
+.nv2-rem-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--nv2-accent-text);
+  font-weight: 600;
+}
+.nv2-rem-place svg {
+  flex: none;
+}
+.nv2-rem-place-sub {
+  color: var(--nv2-text-3);
+  font-weight: 500;
+}
+.nv2-rem.place .nv2-rem-circle {
+  border-style: dashed;
+}
+
+.nv2-rem-mode {
+  display: flex;
+  width: 100%;
+  margin: 0 0 16px;
+}
+.nv2-rem-mode .nv2-seg-btn {
+  flex: 1;
+  min-height: 44px;
+  gap: 6px;
+}
+.nv2-place-here {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 10px;
+}
+.nv2-place-search {
+  position: relative;
+}
+.nv2-place-search .nv2-sheet-input {
+  padding-left: 40px;
+}
+.nv2-place-search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--nv2-text-3);
+  pointer-events: none;
+}
+.nv2-place-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nv2-place-result {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--s-border);
+  background: var(--s-field);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv2-place-result:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.nv2-place-result svg {
+  flex: none;
+  color: var(--nv2-accent-text);
+}
+.nv2-place-result span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nv2-place-result strong {
+  font-weight: 600;
+}
+.nv2-place-result small {
+  color: var(--nv2-text-2);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv2-place-recent .nv2-sheet-sublabel {
+  margin-top: 12px;
+}
+.nv2-place-chips {
+  margin: 0;
+  padding: 2px 0 4px;
+}
+.nv2-place-chips .nv2-chip {
+  min-height: 40px;
+  max-width: 220px;
+  padding: 0 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv2-place-chips .nv2-chip svg {
+  flex: none;
+  color: var(--nv2-accent-text);
+}
+.nv2-place-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 4px 6px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(122, 111, 240, 0.35);
+  background: var(--nv2-accent-tint);
+}
+.nv2-place-pin {
+  flex: none;
+  color: var(--nv2-accent-text);
+  font-size: 1.1rem;
+}
+.nv2-place-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nv2-place-name {
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 16px !important; /* ≥ 16px: no zoom on focus */
+  outline: none;
+}
+.nv2-place-name:focus {
+  border-bottom-color: var(--nv2-accent-solid);
+}
+.nv2-place-address {
+  font-size: 0.8rem;
+  color: var(--nv2-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv2-radius-chips {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.nv2-every-chips {
+  grid-template-columns: 1fr 2fr;
+}
+.nv2-place-note {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--nv2-text-3);
+}
+.nv2-place-credit {
+  margin: 6px 2px 0;
+  font-size: 0.72rem;
+  color: var(--nv2-text-3);
+}
+.nv2-place-credit a {
+  color: var(--nv2-text-2);
+}

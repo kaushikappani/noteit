@@ -2430,3 +2430,175 @@
     padding-top: 10px;
   }
 }
+
+/* ======================= full-text search (GET /api/notes/search) ======================= */
+
+/* matched words in a result card's title and snippet (components/notesv2/Highlight.js) */
+.nv2-card-title mark,
+.nv2-card-preview mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: rgba(255, 212, 64, 0.28);
+  color: inherit;
+}
+.nv2-search-filters {
+  margin-top: 2px;
+}
+.nv2-search-filters .nv2-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+}
+.nv2-chip-gap {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 2px;
+  background: var(--nv2-border);
+}
+.nv2-search-status {
+  min-height: 1.3em;
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  color: var(--nv2-text-3);
+}
+@media (pointer: coarse) {
+  .nv2-search-filters .nv2-chip {
+    min-height: 40px;
+  }
+}
+
+/* ======================= phone formatting bar (components/notesv2/MobileFormatBar.js) ======================= */
+
+/* SunEditor's own toolbar is replaced by the bar on phones; the note keeps clear of the bar. */
+.notesv2-compact .nv2-editor .sun-editor .se-toolbar {
+  display: none;
+}
+.notesv2-compact .nv2-doc {
+  padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+}
+.nv2-fmt-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--nv2-kb, 0px);
+  z-index: 1040; /* over the page and the (hidden) tab bar, under MUI menus and sheets */
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
+  background: rgba(30, 30, 34, 0.97);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .nv2-fmt-bar {
+    background: rgba(30, 30, 34, 0.82);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    backdrop-filter: saturate(160%) blur(18px);
+  }
+}
+.nv2-fmt-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* a soft edge hints that the row scrolls */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.nv2-fmt-scroll::-webkit-scrollbar {
+  display: none;
+}
+.nv2-fmt-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nv2-fmt-btn:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+.nv2-fmt-btn.on {
+  background: var(--nv2-accent-tint);
+  border-color: rgba(122, 111, 240, 0.45);
+  color: var(--nv2-accent-text);
+}
+.nv2-fmt-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.nv2-fmt-btn:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: -2px;
+}
+.nv2-fmt-btn.wide {
+  padding: 0 10px;
+  font-size: 1.1rem;
+}
+.nv2-fmt-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nv2-fmt-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.nv2-fmt-kb {
+  margin-left: 2px;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.nv2-menu .nv2-fmt-item.nv2-fmt-h1 {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.nv2-menu .nv2-fmt-item.nv2-fmt-h2 {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.nv2-menu .nv2-fmt-item.nv2-fmt-h3 {
+  font-weight: 600;
+}
+.nv2-menu .nv2-fmt-item.Mui-selected {
+  background: var(--nv2-accent-tint);
+}
+/* headings inside the note (formatBlock) */
+.nv2 .nv2-editor .sun-editor-editable h1 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0.6em 0 0.3em;
+}
+.nv2 .nv2-editor .sun-editor-editable h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 0.6em 0 0.3em;
+}
+.nv2 .nv2-editor .sun-editor-editable h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0.5em 0 0.25em;
+}

@@ -25,6 +25,9 @@ const { Remainder, User } = require("../config/models");
 const { triggerNotifications } = require("../middleware/StockScheduler");
 
 const LATE_LIMIT_MS = 24 * 60 * 60 * 1000;
+// A place reminder that rings on every arrival doesn't ring again within this long (the phone
+// keeps reporting positions while the user is there).
+const ARRIVE_COOLDOWN_MS = 30 * 60 * 1000;
 // More than this after its time and the notification says it is late.
 const LATE_AFTER_MS = 60 * 1000;
 // A job firing this much before the stored time is node-schedule jitter; earlier than that, the
@@ -188,10 +191,58 @@ async function fireReminder(id) {
         .catch((err) => console.error("Error sending reminder to Telegram:", err && err.message));
 }
 
+/**
+ * A location reminder's arrival (POST /api/remainders/:id/arrive): claim it — conditioned on the
+ * state just read, so two position fixes can't ring it twice — notify, and close it unless it
+ * rings on every arrival. Resolves true when it rang.
+ */
+async function fireLocationReminder(id) {
+    const now = new Date();
+    const current = await Remainder.findOne({ _id: id, expired: false }).lean();
+    if (!current || !current.location) return false;
+    if (current.firedAt && now.getTime() - new Date(current.firedAt).getTime() < ARRIVE_COOLDOWN_MS) return false;
+
+    const reminder = await Remainder.findOneAndUpdate(
+        { _id: id, expired: false, firedAt: current.firedAt || null },
+        { $set: { firedAt: now, expired: !current.location.every } },
+        { new: true }
+    ).populate("note", "title");
+    if (!reminder) return false;
+
+    const user = await User.findById(reminder.user).select("-password");
+    if (!user) return false;
+
+    const place = reminder.location.name;
+    const noteTitle = reminder.note && reminder.note.title;
+    const lines = [reminder.description || noteTitle || "Reminder", `📍 You're near ${place}`];
+    if (noteTitle && noteTitle !== reminder.description) lines.push(`📝 ${noteTitle}`);
+
+    try {
+        await triggerNotifications(
+            {
+                title: "📍 Reminder",
+                body: lines.join("\n"),
+                // No snooze: a place reminder has no time to move to. "done" clears it.
+                data: { url: reminderUrl(reminder), reminderId: String(reminder._id), occurrence: now.toISOString() },
+                actions: [{ action: "done", title: "Done" }],
+            },
+            user,
+            { dedupe: false }
+        );
+    } catch (err) {
+        console.error("Error sending location reminder notification:", err);
+    }
+    require("../services/telegram/reminders")
+        .sendReminder(reminder, user, { place, occurrence: now })
+        .catch((err) => console.error("Error sending reminder to Telegram:", err && err.message));
+    return true;
+}
+
 /** (Re)schedule one reminder. Safe to call again after any edit. */
 function scheduleReminder(reminder) {
     cancelReminder(reminder._id);
     if (reminder.expired) return;
+    if (reminder.location) return; // rings on arrival instead (fireLocationReminder), never by the clock
 
     const due = new Date(reminder.date);
     if (Number.isNaN(due.getTime())) return;
@@ -230,6 +281,8 @@ module.exports = {
     runPendingReminders,
     scheduleReminder,
     cancelReminder,
+    fireLocationReminder,
+    ARRIVE_COOLDOWN_MS,
     reminderUrl,
     advanceReminder,
     nextOccurrence,

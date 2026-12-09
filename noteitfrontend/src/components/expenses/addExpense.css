@@ -411,3 +411,40 @@
   .xp-sheet-handle { display: none; }
   .xp-sheet-head { padding-top: 12px; }
 }
+
+/* ─── From a bank / UPI message (MessageImport.js) ─── */
+
+.xp-msg { margin: 4px 0 12px; }
+.xp-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.xp-msg-head .xp-sheet-label { margin: 0; }
+.xp-msg-text {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.4;
+  font-family: inherit;
+}
+.xp-msg .xp-rc-actions { margin-top: 8px; }
+.xp-msg-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(64, 196, 170, 0.14);
+  color: #7fdcc8;
+  font-size: 1.3rem;
+}
+.xp-msg-hint {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--s-text-2);
+}

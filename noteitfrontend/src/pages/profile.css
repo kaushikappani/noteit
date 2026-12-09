@@ -519,3 +519,65 @@
     flex: 1;
   }
 }
+
+/* ---------------------------------------------------------------- shortcuts (components/ShortcutsCard.js) */
+
+.pf-sc .pf-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pf-sc .pf-title svg {
+  color: var(--pf-accent-text);
+}
+.pf-sc-text {
+  margin: 12px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--pf-text-2);
+}
+.pf-sc-foot {
+  margin-top: 14px;
+  font-size: 0.82rem;
+}
+.pf-sc-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pf-sc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--pf-border);
+  background: rgba(0, 0, 0, 0.18);
+}
+.pf-sc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pf-sc-label {
+  font-weight: 600;
+}
+.pf-sc-url {
+  font-size: 0.76rem;
+  color: var(--pf-accent-text);
+  overflow-wrap: anywhere;
+}
+.pf-sc-hint {
+  font-size: 0.78rem;
+  color: var(--pf-text-3);
+}
+.pf-sc-copy {
+  flex: none;
+  min-width: 0;
+  padding: 0 12px;
+}

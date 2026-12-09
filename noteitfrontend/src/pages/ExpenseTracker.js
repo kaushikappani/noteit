@@ -97,6 +97,9 @@ const ExpenseTracker = () => {
     const [acceptingId, setAcceptingId] = useState(null);
     const [syncRequesting, setSyncRequesting] = useState(false);
     const [toast, setToast] = useState(null);
+    // Opens the add sheet from outside: an app shortcut (?add=1) or a message shared into the app
+    // / a link (?text=…, which is also what Android's share target sends). { id, text }.
+    const [addRequest, setAddRequest] = useState(null);
 
     const history = useHistory();
     const location = useLocation();
@@ -311,6 +314,17 @@ const ExpenseTracker = () => {
         mounted.current = true;
         const result = readGmailResult(location.search);
         if (result) stripGmailQuery(history, location);
+
+        // A shortcut or a shared message: open the add sheet, then take the parameters off the
+        // address so a reload or the back button doesn't open it again.
+        const params = new URLSearchParams(location.search);
+        const shared = [params.get('text'), params.get('title')].filter(Boolean).join('\n').trim();
+        if (params.get('add') || shared) {
+            setAddRequest({ id: Date.now(), text: shared.slice(0, 2000) });
+            ['add', 'text', 'title', 'url'].forEach((k) => params.delete(k));
+            const rest = params.toString();
+            history.replace({ pathname: location.pathname, search: rest ? `?${rest}` : '' });
+        }
 
         (async () => {
             let s = null;
@@ -592,7 +606,7 @@ const ExpenseTracker = () => {
                     📊
                 </button>
 
-                <AddExpense fetchExpenses={refresh}>
+                <AddExpense fetchExpenses={refresh} request={addRequest}>
                     <button type="button" style={buttonStyle} className="btn btn-success" aria-label="Add expense" title="Add expense">
                         <PlusCircle size={22} />
                     </button>

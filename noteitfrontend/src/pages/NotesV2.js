@@ -27,7 +27,7 @@ import {
     noteTitle,
     sameLabel,
 } from "../components/notesv2/noteUtils";
-import { formatWhen, remindersByNote } from "../components/notesv2/reminderUtils";
+import { announceRemindersChanged, byDue, formatWhen, recentPlaces, reminderWhen, remindersByNote } from "../components/notesv2/reminderUtils";
 import ChatPage from "./NoteItChat";
 import useRefreshOnReturn from "../utils/useRefreshOnReturn";
 import PullToRefresh from "../components/PullToRefresh";
@@ -65,8 +65,43 @@ const EMPTY_LABEL = {
 
 const sameColor = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
 const sameList = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
-const sortByDate = (list) => [...list].sort((a, b) => new Date(a.date) - new Date(b.date));
+const sortByDate = (list) => [...list].sort(byDue);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Server search (GET /api/notes/search): typed text searches the full text of every note, not
+// just the previews the list holds. Its filters, as chips under the search box.
+const SEARCH_DELAY = 280;
+const SEARCH_SCOPES = [
+    { id: "all", label: "Everything" },
+    { id: "notes", label: "Notes" },
+    { id: "archived", label: "Archived" },
+    { id: "shared", label: "Shared" },
+];
+const SEARCH_WHEN = [
+    { id: "any", label: "Any time" },
+    { id: "today", label: "Today" },
+    { id: "week", label: "7 days" },
+    { id: "month", label: "30 days" },
+    { id: "year", label: "This year" },
+];
+// The search scope that matches the list being looked at, unless a chip says otherwise.
+const scopeForView = (view) => (view === "archived" ? "archived" : view === "shared" ? "shared" : "all");
+const whenRange = (when, now = new Date()) => {
+    const day = 24 * 60 * 60 * 1000;
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    switch (when) {
+        case "today":
+            return { from: startOfToday };
+        case "week":
+            return { from: new Date(now.getTime() - 7 * day) };
+        case "month":
+            return { from: new Date(now.getTime() - 30 * day) };
+        case "year":
+            return { from: new Date(now.getFullYear(), 0, 1) };
+        default:
+            return null;
+    }
+};
 
 const CardSkeleton = () => (
     <div className="nv2-card skeleton" aria-hidden="true">
@@ -99,6 +134,8 @@ const NotesV2 = () => {
     const [colorFilter, setColorFilter] = useState(null);
     const [labelFilter, setLabelFilter] = useState(null);
     const [query, setQuery] = useState("");
+    const [searchFilters, setSearchFilters] = useState({ scope: null, when: "any" }); // scope null = follow the view
+    const [search, setSearch] = useState({ key: "", results: null, total: 0, loading: false, error: null });
     const [now, setNow] = useState(() => new Date());
     const [toast, setToast] = useState(null);
     const [openNote, setOpenNote] = useState(null);
@@ -131,6 +168,7 @@ const NotesV2 = () => {
     const draftLabels = useRef({}); // open-note key -> labels of a note not created yet (sent with the create)
     const failedSave = useRef(null);
     const pendingLink = useRef(null); // ?note= waiting for the lists to load
+    const pendingAction = useRef(null); // ?new=1 (a note, or a reminder with ?view=reminders): once the page is up
     const lastNotesView = useRef("all");
     const flushRef = useRef(() => Promise.resolve());
 
@@ -346,7 +384,9 @@ const NotesV2 = () => {
         const apply = (list) => list.map((n) => (n._id === id ? { ...n, ...(typeof patch === "function" ? patch(n) : patch) } : n));
         setNotes(apply);
         setArchived((a) => ({ ...a, items: apply(a.items) }));
+        setSearch((s) => (s.results ? { ...s, results: apply(s.results) } : s));
     };
+    const dropFromResults = (id) => setSearch((s) => (s.results ? { ...s, results: s.results.filter((n) => n._id !== id) } : s));
 
     const persist = async (snap) => {
         const { key } = snap;
@@ -571,18 +611,30 @@ const NotesV2 = () => {
         }
     };
 
-    // Deep links from notifications: /notesv2?note=<id> and /notesv2?view=reminders.
+    // Deep links from notifications and app shortcuts: /notesv2?note=<id>, /notesv2?view=reminders,
+    // /notesv2?new=1 (a new note) and /notesv2?view=reminders&new=1 (a new reminder).
     useEffect(() => {
         const params = new URLSearchParams(location.search);
         const noteId = params.get("note");
         const wanted = params.get("view");
-        if (!noteId && !wanted) return;
+        const create = params.get("new");
+        if (!noteId && !wanted && !create) return;
         // Clean the address first, so the list is the entry the phone's back button returns to.
         history.replace({ pathname: location.pathname, search: "", hash: "" });
         if (wanted && VIEWS[wanted]) setView(wanted);
         if (noteId) pendingLink.current = noteId;
+        else if (create) pendingAction.current = wanted === "reminders" ? "reminder" : "note";
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location.search]);
+
+    useEffect(() => {
+        if (!pendingAction.current || !notesState.loaded) return;
+        const action = pendingAction.current;
+        pendingAction.current = null;
+        if (action === "reminder") openReminderSheet({});
+        else handleNewNote();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [notesState.loaded, location.search]);
 
     useEffect(() => {
         if (!pendingLink.current || !notesState.loaded || !(shared.loaded || shared.error)) return;
@@ -629,12 +681,14 @@ const NotesV2 = () => {
         setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
         setNotes((list) => [moved, ...list.filter((n) => n._id !== id)]);
         if (isOpen(id)) setOpenNote((o) => ({ ...o, archived: false }));
+        updateNoteEverywhere(id, { archived: false });
         try {
             await axios.put(`/api/notes/${id}`, { archived: true }, config); // toggles back
             if (!silent) showToast({ message: "Moved back to your notes" });
         } catch (e) {
             setNotes((list) => list.filter((n) => n._id !== id));
             setArchived((a) => ({ ...a, items: [note, ...a.items] }));
+            updateNoteEverywhere(id, { archived: true });
             showError(e, "Couldn't unarchive the note.");
         }
     };
@@ -648,12 +702,14 @@ const NotesV2 = () => {
         const moved = { ...note, archived: true, pinned: note.pinned };
         setNotes((list) => list.filter((n) => n._id !== id));
         setArchived((a) => (a.loaded ? { ...a, items: [moved, ...a.items.filter((n) => n._id !== id)] } : a));
+        updateNoteEverywhere(id, { archived: true });
         try {
             await axios.put(`/api/notes/${id}`, { archived: true }, config);
             showToast({ message: "Note archived", action: { label: "Undo", run: () => unarchiveNote(moved, { silent: true }) } });
         } catch (e) {
             setNotes((list) => [note, ...list]);
             setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
+            updateNoteEverywhere(id, { archived: false });
             showError(e, "Couldn't archive the note.");
         }
     };
@@ -670,8 +726,10 @@ const NotesV2 = () => {
             await saveChain.current;
             await axios.delete(`/api/notes/${id}`, config);
             setReminders((list) => list.filter((r) => !(r.note && r.note._id === id)));
+            announceRemindersChanged();
             setNotes((list) => list.filter((n) => n._id !== id));
             setArchived((a) => ({ ...a, items: a.items.filter((n) => n._id !== id) }));
+            dropFromResults(id);
             if (isOpen(id)) {
                 setOpenNote(null);
                 if (isCompact && mobileView === "note") closeDetail();
@@ -694,6 +752,7 @@ const NotesV2 = () => {
             setReminders((list) => sortByDate([...list.filter((x) => x._id !== r._id), r]));
             setPast((p) => ({ ...p, items: p.items.filter((x) => x._id !== r._id) }));
         }
+        announceRemindersChanged(); // the place watcher (LocationReminders) reloads
     };
 
     const submitReminder = async (payload, existing) => {
@@ -702,7 +761,7 @@ const NotesV2 = () => {
             : await axios.post("/api/remainders/add", payload, config);
         const r = data.reminder;
         upsertReminder(r);
-        showToast({ message: `Reminder set for ${formatWhen(r.date)}` });
+        showToast({ message: r.location ? `Reminder set for when you're at ${r.location.name}` : `Reminder set for ${reminderWhen(r)}` });
     };
 
     const snoozeReminder = async (r, date, { silent = false } = {}) => {
@@ -736,6 +795,7 @@ const NotesV2 = () => {
             await axios.delete(`/api/remainders/${r._id}`, config);
             setReminders((list) => list.filter((x) => x._id !== r._id));
             setPast((p) => ({ ...p, items: p.items.filter((x) => x._id !== r._id) }));
+            announceRemindersChanged();
             showToast({ message: "Reminder deleted" });
         } catch (e) {
             showError(e, "Couldn't delete the reminder.");
@@ -806,8 +866,44 @@ const NotesV2 = () => {
         .filter((n) => !labelApplies || hasLabel(n, labelFilter))
         .filter((n) => matchesQuery(n, query.trim()))
         .sort(byEdited);
-    const sections =
-        view === "all"
+    // ---------------------------------------------------------------- server search
+    // Typed text goes to the server, which reads every note in full (the list only has 150-char
+    // previews) across own, archived and shared notes, and ranks the matches. The local matches
+    // show instantly and the server's answer replaces them a moment later.
+    const trimmedQuery = query.trim();
+    const searching = trimmedQuery.length > 0 && !!noteView;
+    const searchScope = searchFilters.scope || scopeForView(view);
+    useEffect(() => {
+        if (!searching) {
+            setSearch({ key: "", results: null, total: 0, loading: false, error: null });
+            return undefined;
+        }
+        const params = { q: trimmedQuery, scope: searchScope, limit: 50 };
+        if (view === "pinned") params.pinned = 1;
+        if (labelApplies) params.label = labelFilter;
+        if (colorApplies) params.color = colorFilter;
+        const range = whenRange(searchFilters.when);
+        if (range) params.from = range.from.toISOString();
+        const key = JSON.stringify(params);
+        setSearch((s) => ({ ...s, key, loading: true, error: null }));
+        const timer = setTimeout(async () => {
+            try {
+                const { data } = await axios.get("/api/notes/search", { ...config, params });
+                if (!mounted.current) return;
+                setSearch((s) => (s.key === key ? { key, results: data.results || [], total: data.total || 0, loading: false, error: null } : s));
+            } catch (e) {
+                if (!mounted.current) return;
+                setSearch((s) => (s.key === key ? { ...s, loading: false, error: errorMessage(e, "Search isn't available right now.") } : s));
+            }
+        }, SEARCH_DELAY);
+        return () => clearTimeout(timer);
+    }, [searching, trimmedQuery, searchScope, searchFilters.when, view, labelApplies, labelFilter, colorApplies, colorFilter]);
+
+    const serverResults = searching && search.results ? search.results : null;
+    const shown = serverResults || visible;
+    const sections = serverResults
+        ? [{ id: "search", label: null, items: serverResults }]
+        : view === "all"
             ? [
                   { id: "pinned", label: "Pinned", items: visible.filter((n) => n.pinned) },
                   { id: "others", label: visible.some((n) => n.pinned) ? "Others" : null, items: visible.filter((n) => !n.pinned) },
@@ -840,7 +936,12 @@ const NotesV2 = () => {
             key={note._id}
             note={note}
             now={now}
-            variant={view === "archived" ? "archived" : view === "shared" ? "shared" : "active"}
+            variant={
+                serverResults
+                    ? note.shared ? "shared" : note.archived ? "archived" : "active"
+                    : view === "archived" ? "archived" : view === "shared" ? "shared" : "active"
+            }
+            result={!!serverResults}
             selected={!isCompact && openId === note._id}
             reminder={(byNote[note._id] || [])[0] || null}
             inlineActions={inlineActions}
@@ -878,11 +979,20 @@ const NotesV2 = () => {
                 </div>
             );
         }
-        if (!visible.length) {
-            const searching = query.trim();
+        if (searching && search.loading && !shown.length) {
+            return (
+                <div className="nv2-cards" aria-busy="true" aria-label="Searching">
+                    {[0, 1].map((i) => (
+                        <CardSkeleton key={i} />
+                    ))}
+                </div>
+            );
+        }
+        if (!shown.length) {
+            const where = serverResults ? SEARCH_SCOPES.find((s) => s.id === searchScope).label.toLowerCase() : view === "all" ? "" : `in ${VIEWS[view].label} `;
             const labelled = labelApplies ? `labelled “${labelFilter}” ` : "";
             const empty = searching
-                ? { title: "No matching notes", text: `Nothing ${view === "all" ? "" : `in ${VIEWS[view].label} `}${labelled}matches “${searching}”.` }
+                ? { title: "No matching notes", text: `Nothing ${serverResults ? `in ${where} ` : where}${labelled}matches “${trimmedQuery}”.` }
                 : colorApplies
                     ? {
                           title: "No notes in this colour",
@@ -979,13 +1089,54 @@ const NotesV2 = () => {
             </div>
         );
 
+    /** Search mode: where to look and how recent, as chips; the label / colour filters apply too. */
+    const searchChips = searching && (
+        <div className="nv2-chips nv2-search-filters" role="group" aria-label="Search filters">
+            {SEARCH_SCOPES.map((s) => (
+                <button
+                    key={s.id}
+                    type="button"
+                    className={`nv2-chip ${searchScope === s.id ? "active" : ""}`}
+                    aria-pressed={searchScope === s.id}
+                    onClick={() => setSearchFilters((f) => ({ ...f, scope: s.id }))}
+                >
+                    {s.label}
+                </button>
+            ))}
+            <span className="nv2-chip-gap" aria-hidden="true" />
+            {SEARCH_WHEN.map((w) => (
+                <button
+                    key={w.id}
+                    type="button"
+                    className={`nv2-chip ${searchFilters.when === w.id ? "active" : ""}`}
+                    aria-pressed={searchFilters.when === w.id}
+                    onClick={() => setSearchFilters((f) => ({ ...f, when: w.id }))}
+                >
+                    {w.label}
+                </button>
+            ))}
+        </div>
+    );
+
+    const searchStatus = searching && (
+        <p className="nv2-search-status" aria-live="polite">
+            {search.error
+                ? search.error
+                : search.loading
+                    ? "Searching all your notes…"
+                    : serverResults
+                        ? `${plural(search.total, "result")}${search.total > serverResults.length ? ` · showing ${serverResults.length}` : ""} · searched the full text`
+                        : ""}
+        </p>
+    );
+
     const searchBox = (
         <div className="nv2-search">
             <Search className="nv2-search-icon" aria-hidden="true" />
             <input
                 type="search"
                 className="nv2-search-input notesv2-search"
-                placeholder={view === "all" ? "Search notes" : `Search ${VIEWS[view].label.toLowerCase()}`}
+                placeholder={view === "all" ? "Search all notes" : `Search ${VIEWS[view].label.toLowerCase()}`}
                 aria-label="Search notes"
                 value={query}
                 enterKeyHint="search"
@@ -1059,7 +1210,7 @@ const NotesV2 = () => {
                                     {listState.loading && !source.length
                                         ? "Loading…"
                                         : query.trim() || colorApplies || labelApplies
-                                            ? `${plural(visible.length, "note")} ${labelApplies ? `labelled “${labelFilter}”` : "found"}`
+                                            ? `${plural(shown.length, "note")} ${labelApplies ? `labelled “${labelFilter}”` : "found"}`
                                             : plural(inView.length, "note")}
                                 </p>
                             </div>
@@ -1071,7 +1222,9 @@ const NotesV2 = () => {
                         </div>
                     )}
                     <div className="nv2-search-wrap">{searchBox}</div>
-                    {isCompact && (
+                    {searchChips}
+                    {searchStatus}
+                    {isCompact && !searching && (
                         <div className="nv2-chips" role="group" aria-label="Show">
                             {NOTE_VIEWS.map((v) => (
                                 <button
@@ -1156,6 +1309,7 @@ const NotesV2 = () => {
 
     const sheetNoteId = reminderSheet.note && reminderSheet.note._id;
     const confirmLinked = confirmDelete ? (byNote[confirmDelete._id] || []).length : 0;
+    const knownPlaces = useMemo(() => recentPlaces(reminders, past.items), [reminders, past.items]);
 
     return (
         <div
@@ -1255,6 +1409,7 @@ const NotesV2 = () => {
                 reminder={reminderSheet.reminder}
                 note={reminderSheet.reminder ? null : reminderSheet.note}
                 noteReminders={sheetNoteId ? byNote[sheetNoteId] || [] : []}
+                recentPlaces={knownPlaces}
                 onClose={() => setReminderSheet((s) => ({ ...s, open: false }))}
                 onSubmit={submitReminder}
                 onEditOther={(r) => setReminderSheet({ open: true, reminder: r, note: reminderSheet.note })}

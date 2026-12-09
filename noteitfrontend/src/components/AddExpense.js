@@ -4,6 +4,7 @@ import axios from 'axios';
 import Notification from './Notification';
 import { categoryColor, cleanAmount, formatINR, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT } from './expenses/expenseUtils';
 import ReceiptScan from './expenses/ReceiptScan';
+import MessageImport from './expenses/MessageImport';
 import './expenses/addExpense.css';
 
 const localToday = () => localISODate(new Date());
@@ -24,17 +25,17 @@ const readLastCategory = () => {
     }
 };
 
-// Receipt saves go through the strict validator, which caps descriptions at 80 characters.
+// Receipt and message saves go through the strict validator, which caps descriptions at 80 characters.
 const RECEIPT_DESCRIPTION_MAX = 80;
 
-const validate = ({ amount, category, description, date }, fromReceipt) => {
+const validate = ({ amount, category, description, date }, strict) => {
     const errors = {};
     const value = Number(amount);
     if (!amount || !Number.isFinite(value) || value <= 0) errors.amount = 'Enter an amount';
     else if (value > MAX_AMOUNT) errors.amount = 'That amount looks too large';
     if (!category) errors.category = 'Pick a category';
     if (!description.trim()) errors.description = 'Add a short description';
-    else if (fromReceipt && description.trim().length > RECEIPT_DESCRIPTION_MAX) errors.description = `Keep it under ${RECEIPT_DESCRIPTION_MAX} characters`;
+    else if (strict && description.trim().length > RECEIPT_DESCRIPTION_MAX) errors.description = `Keep it under ${RECEIPT_DESCRIPTION_MAX} characters`;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'Pick a date';
     return errors;
 };
@@ -66,7 +67,13 @@ const useKeyboardInset = (active) => {
 
 const emptyForm = () => ({ amount: '', category: readLastCategory(), description: '', date: localToday() });
 
-const AddExpense = ({ fetchExpenses, children }) => {
+/**
+ * The add-expense sheet, opened from `children`. `request` opens it from outside — an app
+ * shortcut (/expensetracker?add=1) or a bank / UPI message shared into the app or a link
+ * (/expensetracker?text=…): { id, text? }; a new id opens the sheet again, with the text read
+ * into the form.
+ */
+const AddExpense = ({ fetchExpenses, children, request = null }) => {
     const [open, setOpen] = useState(false);
     const [form, setForm] = useState(emptyForm);
     const [touched, setTouched] = useState(false);
@@ -77,21 +84,28 @@ const AddExpense = ({ fetchExpenses, children }) => {
     // Set while the form holds a scan's values: { filled: { amount, category, description, date } }.
     // A field drops out of `filled` (and loses its highlight) once the user changes it.
     const [receipt, setReceipt] = useState(null);
+    // Likewise for a bank / UPI message: { filled, text } — the text goes with the save, for de-duplication.
+    const [message, setMessage] = useState(null);
     const [scanKey, setScanKey] = useState(0);
+    const [sharedText, setSharedText] = useState('');
     const beforeScanRef = useRef(null);
     const amountRef = useRef(null);
     const descriptionRef = useRef(null);
     const keyboardVars = useKeyboardInset(open);
 
-    const errors = validate(form, !!receipt);
+    const strict = !!(receipt || message);
+    const errors = validate(form, strict);
     const showErrors = touched ? errors : {};
     const today = localToday();
     const yesterday = localYesterday();
-    const fromReceipt = (field) => !!(receipt && receipt.filled[field]);
+    const source = receipt || message; // what prefilled the form, if anything
+    const fromReceipt = (field) => !!(source && source.filled[field]);
 
     const set = (field) => (value) => {
         if (fromReceipt(field) && form[field] !== value) {
-            setReceipt((r) => (r ? { ...r, filled: { ...r.filled, [field]: false } } : r));
+            const drop = (r) => (r ? { ...r, filled: { ...r.filled, [field]: false } } : r);
+            setReceipt(drop);
+            setMessage(drop);
         }
         setForm((f) => ({ ...f, [field]: value }));
     };
@@ -100,21 +114,30 @@ const AddExpense = ({ fetchExpenses, children }) => {
 
     const clearReceipt = () => {
         setReceipt(null);
+        setMessage(null);
+        setSharedText('');
         beforeScanRef.current = null;
-        setScanKey((k) => k + 1); // remounts ReceiptScan back to its buttons
+        setScanKey((k) => k + 1); // remounts ReceiptScan / MessageImport back to their buttons
     };
 
-    const handleOpen = () => {
+    const handleOpen = (text = '') => {
         setForm((f) => ({ ...emptyForm(), category: f.category || readLastCategory() }));
         setTouched(false);
         setError(null);
         setSavedNote(null);
         clearReceipt();
+        setSharedText(text);
         setOpen(true);
-        focusAmount();
+        if (!text) focusAmount();
     };
 
-    const applyReceipt = (scanned) => {
+    const requestId = request && request.id;
+    useEffect(() => {
+        if (requestId) handleOpen((request && request.text) || '');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [requestId]);
+
+    const prefill = (scanned) => {
         const values = {};
         if (scanned.cost !== null) values.amount = cleanAmount(String(scanned.cost));
         if (scanned.description) values.description = scanned.description;
@@ -128,20 +151,30 @@ const AddExpense = ({ fetchExpenses, children }) => {
             beforeScanRef.current = f;
             return { ...f, ...values };
         });
-        setReceipt({ filled });
         setTouched(false);
         setError(null);
         setSavedNote(null);
-        // Without a total the amount is the one thing left to type; otherwise keep the keyboard
+        // Without an amount it is the one thing left to type; otherwise keep the keyboard
         // down so the prefilled form can be reviewed in full.
         if (scanned.cost === null) focusAmount();
         else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        return filled;
     };
 
-    // Undo the scan: fields it filled and the user hasn't touched go back to what they were.
+    const applyReceipt = (scanned) => {
+        setMessage(null);
+        setReceipt({ filled: prefill(scanned) });
+    };
+
+    const applyMessage = (parsed, text) => {
+        setReceipt(null);
+        setMessage({ filled: prefill(parsed), text });
+    };
+
+    // Undo the scan / message: fields it filled and the user hasn't touched go back to what they were.
     const removeReceipt = () => {
         const before = beforeScanRef.current;
-        const filled = receipt ? receipt.filled : {};
+        const filled = source ? source.filled : {};
         if (before) {
             setForm((f) => {
                 const next = { ...f };
@@ -152,6 +185,8 @@ const AddExpense = ({ fetchExpenses, children }) => {
             });
         }
         setReceipt(null);
+        setMessage(null);
+        setSharedText('');
         beforeScanRef.current = null;
     };
 
@@ -175,8 +210,10 @@ const AddExpense = ({ fetchExpenses, children }) => {
             description: form.description.trim(),
             date: form.date,
         };
-        // A scanned-in expense goes through the receipt route so its source is recorded.
-        const url = receipt ? '/api/expenses/receipt/save' : '/api/expenses/add';
+        // A scanned-in or message-read expense goes through its own route so its source is recorded
+        // (and the same message can't be added twice).
+        const url = message ? '/api/expenses/import/save' : receipt ? '/api/expenses/receipt/save' : '/api/expenses/add';
+        if (message && message.text) payload.text = message.text;
         try {
             await axios.post(url, payload, { withCredentials: true, headers: { 'Content-Type': 'application/json' } });
             try {
@@ -208,9 +245,9 @@ const AddExpense = ({ fetchExpenses, children }) => {
     const amountHint = showErrors.amount
         ? showErrors.amount
         : form.amount && Number.isFinite(amountValue) && amountValue > 0
-            ? `${formatINR(amountValue, !Number.isInteger(amountValue))}${fromReceipt('amount') ? ' · total from the receipt' : ''}`
+            ? `${formatINR(amountValue, !Number.isInteger(amountValue))}${fromReceipt('amount') ? (message ? ' · from the message' : ' · total from the receipt') : ''}`
             : 'How much did you spend?';
-    const receiptTag = (field) => (fromReceipt(field) ? <span className="xp-rc-tag">from receipt</span> : null);
+    const receiptTag = (field) => (fromReceipt(field) ? <span className="xp-rc-tag">{message ? 'from message' : 'from receipt'}</span> : null);
 
     return (
         <div>
@@ -235,7 +272,10 @@ const AddExpense = ({ fetchExpenses, children }) => {
                             save(false);
                         }}
                     >
-                        <ReceiptScan key={scanKey} onScanned={applyReceipt} onRemove={removeReceipt} disabled={saving} />
+                        {!message && <ReceiptScan key={`scan-${scanKey}`} onScanned={applyReceipt} onRemove={removeReceipt} disabled={saving} />}
+                        {!receipt && (
+                            <MessageImport key={`msg-${scanKey}`} initialText={sharedText} onParsed={applyMessage} onRemove={removeReceipt} disabled={saving} />
+                        )}
 
                         <label className={`xp-sheet-amount ${showErrors.amount ? 'invalid' : ''} ${fromReceipt('amount') ? 'from-receipt' : ''}`}>
                             <span aria-hidden="true">₹</span>

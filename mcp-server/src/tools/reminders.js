@@ -59,6 +59,8 @@ export async function handleRemindersTool(name, args, api) {
           id: r._id,
           description: r.description,
           date: r.date,
+          // Set on a location reminder (no date): it rings when the user arrives at the place.
+          place: r.location ? r.location.name : undefined,
           expired: r.expired,
           repeat: r.repeat || "none",
         }));

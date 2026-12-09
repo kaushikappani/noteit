@@ -200,3 +200,23 @@ html{
     transition: none;
   }
 }
+
+/* A place reminder rang while the app was open (components/LocationReminders.js). */
+.nit-place-toast .MuiSnackbarContent-root {
+  background: #2f2f34;
+  color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(122, 111, 240, 0.4);
+  border-radius: 14px !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  font-family: inherit;
+}
+.nit-place-toast-action {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: #b8b0ff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

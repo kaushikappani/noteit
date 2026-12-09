@@ -60,7 +60,7 @@ const API_READS = [
     new RegExp(`^/api/notes/${NOTE_ID}/h[1-3]$`), // a note's saved versions (h0 is NOTE_DETAIL)
     /^\/api\/users\/(info|verifytoken)$/, // verifytoken: the sign-in page's "already signed in?" check
     /^\/api\/remainders$/,
-    /^\/api\/expenses(\/(summary|drafts))?$/,
+    /^\/api\/expenses(\/(summary|drafts|budgets))?$/, // the Home page reads these too
 ];
 // Fields of a plain text edit. Pin, archive and colour are toggles on the server, so replaying
 // one later could flip it back: those requests are never queued.
@@ -252,9 +252,19 @@ function networkFirst(request, keep, { cacheName, cacheKey = request, timeout = 
     });
 }
 
+// A message shared into the app (the manifest's share_target, or an iPhone Shortcut) arrives
+// as /expensetracker?text=<the SMS>. The page reads it from its own address; the server only
+// ever answers with the same index.html, so the text is left out of what is fetched — a bank
+// alert has no business in a request log.
+const SHARED_TEXT = /^\/expensetracker$/;
+function navigationRequest(request, url) {
+    if (!SHARED_TEXT.test(url.pathname) || !url.searchParams.has("text")) return request;
+    return new Request(url.origin + url.pathname, { mode: request.mode, credentials: request.credentials, headers: request.headers, redirect: request.redirect });
+}
+
 function handleNavigation(request, url, keep, event) {
     return cachingEnabled().then((enabled) =>
-        networkFirst(request, keep, {
+        networkFirst(navigationRequest(request, url), keep, {
             cacheName: SHELL_CACHE,
             cacheKey: SHELL_URL, // every app route is the same index.html
             timeout: NAVIGATION_TIMEOUT,

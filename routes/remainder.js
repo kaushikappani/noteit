@@ -9,6 +9,16 @@
  *   POST   /api/remainders/:id/snooze   { preset } → { message, reminder }
  *   POST   /api/remainders/:id/done     { occurrence? } → { reminder }
  *   DELETE /api/remainders/:id
+ *   GET    /api/remainders/places?q=    places matching a search (or ?lat=&lng= → the place there)
+ *   POST   /api/remainders/:id/arrive   { lat, lng, accuracy? } → { reminder, rang }  (app only)
+ *
+ * A reminder tied to a place instead of a time: `location: { name, lat, lng, radius?, every? }`
+ * in place of `date` (radius in metres, 50–5000, default 200; `every` = ring on every arrival
+ * rather than once). The app watches the phone's position while NoteIt is open and calls
+ * /arrive when it is within the radius; the server checks the distance again, rings the
+ * notification and closes the reminder (unless `every`). `repeat` doesn't apply. A reminder is
+ * one or the other: sending `location` drops the time, sending `date` with `location: null`
+ * turns it back into a timed one.
  *
  * `date` may carry an offset (ISO 8601 with Z / +05:30), which is honoured as
  * given; a bare local time like "2026-03-01T10:30:00" is read in TIME_ZONE.
@@ -38,13 +48,25 @@ const mongoose = require("mongoose");
 const moment = require("moment-timezone");
 const { Remainder, Note, NoteAccess, REMINDER_REPEATS } = require("../config/models");
 const { protect } = require("../middleware/protect");
-const { scheduleReminder, cancelReminder, nextOccurrence, firstOccurrence, isRepeating } = require("../functions/remainderJobs");
+const { browserOnly, userRateLimit } = require("../middleware/browserSession");
+const {
+    scheduleReminder, cancelReminder, fireLocationReminder, nextOccurrence, firstOccurrence, isRepeating, ARRIVE_COOLDOWN_MS,
+} = require("../functions/remainderJobs");
 const { snoozeReminder, completeReminder, SNOOZE_PRESETS } = require("../functions/reminderActions");
+const { searchPlaces, reversePlace, distanceMetres } = require("../functions/places");
 
 const router = express.Router();
 
 const PAST_DAYS = 30;
 const MAX_DESCRIPTION = 500;
+const MAX_PLACE_NAME = 120;
+const RADIUS_MIN = 50;
+const RADIUS_MAX = 5000;
+const RADIUS_DEFAULT = 200;
+// A position fix can be rough; this much of its reported accuracy (plus a little slack) still
+// counts as "there" when the app reports an arrival.
+const ACCURACY_CAP_M = 500;
+const ARRIVE_SLACK_M = 50;
 // A reminder set for a time that has just gone (clock skew, a slow form) still fires — once, now.
 const PAST_TOLERANCE_MS = 2 * 60 * 1000;
 
@@ -74,16 +96,46 @@ async function accessibleNote(noteId, user) {
 function present(reminder) {
     const r = reminder.toObject ? reminder.toObject() : reminder;
     const note = r.note && r.note._id ? { _id: r.note._id, title: r.note.title } : null;
+    const l = r.location;
     return {
         _id: r._id,
         description: r.description,
-        date: r.date,
+        date: r.date || null,
+        location: l && typeof l.lat === "number" ? { name: l.name, lat: l.lat, lng: l.lng, radius: l.radius, every: !!l.every } : null,
         expired: r.expired,
         firedAt: r.firedAt || null,
         repeat: r.repeat || "none",
         note,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
+    };
+}
+
+/** A number within [min, max] (strings accepted), else null. */
+const finite = (v, min, max) => {
+    const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+    return typeof n === "number" && Number.isFinite(n) && n >= min && n <= max ? n : null;
+};
+
+/** `location` from a body → { location } (null to clear) or { error }. */
+function readLocation(value) {
+    if (value === null || value === "") return { location: null };
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "location must have a name, lat and lng" };
+    const name = typeof value.name === "string" ? value.name.replace(/\s+/g, " ").trim().slice(0, MAX_PLACE_NAME) : "";
+    if (!name) return { error: "Give the place a name" };
+    const lat = finite(value.lat, -90, 90);
+    const lng = finite(value.lng, -180, 180);
+    if (lat === null || lng === null) return { error: "location needs a valid lat and lng" };
+    const radius = value.radius === undefined || value.radius === null || value.radius === "" ? RADIUS_DEFAULT : finite(value.radius, RADIUS_MIN, RADIUS_MAX);
+    if (radius === null) return { error: `radius must be between ${RADIUS_MIN} and ${RADIUS_MAX} metres` };
+    return {
+        location: {
+            name,
+            lat: Math.round(lat * 1e6) / 1e6,
+            lng: Math.round(lng * 1e6) / 1e6,
+            radius: Math.round(radius),
+            every: value.every === true || value.every === "true",
+        },
     };
 }
 
@@ -120,7 +172,18 @@ async function readFields(req, { partial = false } = {}) {
         if (!fields.description) return { error: "description is required" };
     }
 
-    if (!partial || body.date !== undefined) {
+    if (body.location !== undefined) {
+        const read = readLocation(body.location);
+        if (read.error) return { error: read.error };
+        fields.location = read.location;
+    } else if (!partial) {
+        fields.location = null;
+    }
+
+    // A place reminder has no time. On an edit, `date: null` alone changes nothing (the route
+    // refuses a timed reminder without a time).
+    const noTime = body.date === undefined || body.date === null || body.date === "";
+    if (!noTime || (!partial && !fields.location)) {
         const date = parseDate(body.date);
         if (!date) return { error: "date must be a valid date and time, e.g. 2026-03-01T10:30:00" };
         if (date.getTime() < Date.now() - PAST_TOLERANCE_MS) return { error: "That time has already passed" };
@@ -141,7 +204,12 @@ router.route("/add").post(protect, async (req, res) => {
     try {
         const { fields, error } = await readFields(req);
         if (error) return res.status(400).json({ message: error });
-        fields.date = firstOccurrence(fields.date, fields.repeat);
+        if (fields.location) {
+            fields.date = null;
+            fields.repeat = "none";
+        } else {
+            fields.date = firstOccurrence(fields.date, fields.repeat);
+        }
 
         const reminder = await new Remainder({ user: req.user._id, ...fields }).save();
         scheduleReminder(reminder);
@@ -182,8 +250,18 @@ router.route("/:id").put(protect, async (req, res) => {
         if (error) return res.status(400).json({ message: error });
 
         Object.assign(reminder, fields);
-        // A new time brings a fired or completed reminder back (snooze / reschedule).
-        if (fields.date) {
+        if (reminder.location) {
+            // A place reminder has no time or repeat; a new or changed place brings a finished one back.
+            reminder.date = null;
+            reminder.repeat = "none";
+            if (fields.location) {
+                reminder.expired = false;
+                reminder.firedAt = null;
+            }
+        } else if (!reminder.date) {
+            return res.status(400).json({ message: "Pick a time for the reminder" });
+        } else if (fields.date) {
+            // A new time brings a fired or completed reminder back (snooze / reschedule).
             reminder.expired = false;
             reminder.firedAt = null;
         } else if (fields.repeat && isRepeating(fields.repeat) && reminder.expired) {
@@ -191,7 +269,7 @@ router.route("/:id").put(protect, async (req, res) => {
             reminder.date = nextOccurrence(reminder.date, reminder.repeat, new Date());
             reminder.expired = false;
         }
-        if (fields.date || fields.repeat) reminder.date = firstOccurrence(reminder.date, reminder.repeat);
+        if (!reminder.location && (fields.date || fields.repeat)) reminder.date = firstOccurrence(reminder.date, reminder.repeat);
         await reminder.save();
         scheduleReminder(reminder);
         await reminder.populate("note", "title");
@@ -199,6 +277,59 @@ router.route("/:id").put(protect, async (req, res) => {
     } catch (e) {
         console.error("Error updating reminder:", e);
         return res.status(500).json({ message: "Could not update the reminder" });
+    }
+});
+
+// GET /api/remainders/places?q=office  |  ?lat=12.97&lng=77.59 (the place at a position)
+// → { places: [{ name, address, lat, lng }] }. See functions/places.js for what leaves the server.
+const placesLimit = userRateLimit({ name: "places", max: 40, windowSeconds: 600 });
+router.route("/places").get(protect, placesLimit, async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 120) : "";
+    const lat = finite(req.query.lat, -90, 90);
+    const lng = finite(req.query.lng, -180, 180);
+    const near = lat !== null && lng !== null ? { lat, lng } : null;
+    if (q.length < 2 && !near) return res.status(400).json({ message: "Give a search text (q) or a position (lat, lng)" });
+    try {
+        if (q.length >= 2) return res.json({ places: await searchPlaces(q, { near }) });
+        const place = await reversePlace(lat, lng);
+        return res.json({ places: place ? [place] : [] });
+    } catch (e) {
+        console.error("Place search failed:", (e && e.message) || e);
+        return res.status(502).json({ message: "Place search isn't available right now. You can still use your current location." });
+    }
+});
+
+// POST /api/remainders/:id/arrive { lat, lng, accuracy? } — the app is within a place reminder's
+// radius. The distance is checked again here; a reminder that rang in the last half hour (one
+// that rings on every arrival) isn't rung again. Website/app sessions only.
+const arriveGuards = [protect, ...browserOnly, userRateLimit({ name: "reminder_arrive", max: 60, windowSeconds: 600 })];
+router.route("/:id/arrive").post(arriveGuards, async (req, res) => {
+    try {
+        const reminder = await ownReminder(req, res);
+        if (!reminder) return;
+        if (!reminder.location) return res.status(400).json({ message: "This reminder isn't tied to a place" });
+        await reminder.populate("note", "title");
+        if (reminder.expired) return res.status(409).json({ message: "This reminder has already rung", reminder: present(reminder) });
+
+        const body = req.body || {};
+        const lat = finite(body.lat, -90, 90);
+        const lng = finite(body.lng, -180, 180);
+        if (lat === null || lng === null) return res.status(400).json({ message: "lat and lng are required" });
+        const accuracy = Math.min(finite(body.accuracy, 0, 1e6) || 0, ACCURACY_CAP_M);
+        const distance = distanceMetres(lat, lng, reminder.location.lat, reminder.location.lng);
+        if (distance > reminder.location.radius + accuracy + ARRIVE_SLACK_M) {
+            return res.status(409).json({ message: "Not within the reminder's area", distance: Math.round(distance) });
+        }
+        if (reminder.firedAt && Date.now() - reminder.firedAt.getTime() < ARRIVE_COOLDOWN_MS) {
+            return res.json({ reminder: present(reminder), rang: false });
+        }
+
+        const rang = await fireLocationReminder(reminder._id);
+        const fresh = await Remainder.findOne({ _id: reminder._id, user: req.user._id }).populate("note", "title");
+        return res.json({ reminder: present(fresh || reminder), rang });
+    } catch (e) {
+        console.error("Error ringing a location reminder:", e);
+        return res.status(500).json({ message: "Could not ring the reminder" });
     }
 });
 

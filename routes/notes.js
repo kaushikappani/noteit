@@ -14,6 +14,7 @@ const {
 const RedisCacheUtil  =  require('node-cache-util');
 const cheerio = require("cheerio");
 const { generateAiSummary } = require("../functions/generateAiSummary");
+const { queryWords, wordRegex, rankNotes, escapeRegex, MAX_QUERY } = require("../functions/noteSearch");
 
 const redisUrl = process.env.REDIS_URL;
 const ttl = 600;
@@ -285,6 +286,84 @@ router.route("/shared").get(protect, asyncHandler(async (req, res) => {
 
     res.json({ notes: modifiedNotes });
 }))
+
+/**
+ * GET /api/notes/search?q=&scope=&label=&color=&pinned=&from=&to=&limit=
+ * Full-text search over the user's notes — their own (active and archived) and the ones shared
+ * with them — ranked, each with a snippet around the first match (functions/noteSearch.js).
+ *   q        words, all of which must appear in the title, the text or the labels
+ *   scope    all (default) | notes (own, not archived) | archived | shared
+ *   label    only notes carrying this label (case-insensitive)
+ *   color    only notes of this colour (as stored, e.g. #5c2b29)
+ *   pinned   1 → pinned notes only
+ *   from/to  ISO dates: edited within this range (`to` exclusive)
+ *   limit    1–50 (default 30)
+ * Without q the filters alone pick notes, newest first. Not cached: results change with every edit.
+ */
+const SEARCH_SCOPES = ["all", "notes", "archived", "shared"];
+const SEARCH_CANDIDATES = 400;
+const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
+// undefined = not given, null = not a date
+const parseIsoDate = (v) => {
+    if (v === undefined || v === null || v === "") return undefined;
+    const d = new Date(String(v));
+    return Number.isNaN(d.getTime()) ? null : d;
+};
+
+router.route("/search").get(
+    protect,
+    asyncHandler(async (req, res) => {
+        const q = typeof req.query.q === "string" ? req.query.q.slice(0, MAX_QUERY) : "";
+        const words = queryWords(q);
+        const scope = SEARCH_SCOPES.includes(req.query.scope) ? req.query.scope : "all";
+        const label = typeof req.query.label === "string" ? req.query.label.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH) : "";
+        const color = typeof req.query.color === "string" && COLOR_RE.test(req.query.color) ? req.query.color : "";
+        const pinned = req.query.pinned === "1" || req.query.pinned === "true";
+        const from = parseIsoDate(req.query.from);
+        const to = parseIsoDate(req.query.to);
+        if (from === null || to === null) {
+            res.status(400);
+            throw new Error("from and to must be dates");
+        }
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
+        const uid = req.user._id;
+
+        const owners = [];
+        if (scope !== "shared") {
+            const own = { user: uid };
+            if (scope === "notes") own.archived = false;
+            if (scope === "archived") own.archived = true;
+            owners.push(own);
+        }
+        if (scope === "all" || scope === "shared") {
+            const access = await NoteAccess.find({ user: uid, isActive: true }).select("note").lean();
+            if (access.length) owners.push({ _id: { $in: access.map((a) => a.note) } });
+        }
+        if (!owners.length) {
+            res.json({ results: [], total: 0, words });
+            return;
+        }
+
+        const and = [{ $or: owners }];
+        if (label) and.push({ labels: { $regex: `^${escapeRegex(label)}$`, $options: "i" } });
+        if (color) and.push({ color: { $regex: `^${escapeRegex(color)}$`, $options: "i" } });
+        if (pinned) and.push({ pinned: true });
+        if (from || to) and.push({ updatedAt: { ...(from ? { $gte: from } : {}), ...(to ? { $lt: to } : {}) } });
+        // Broad prefilter: every word somewhere in the note. The exact match (text only, no
+        // tags) and the ranking happen in rankNotes.
+        for (const w of words) {
+            const rx = wordRegex(w);
+            and.push({ $or: [{ title: rx }, { content: rx }, { labels: rx }] });
+        }
+
+        const candidates = await Note.find({ $and: and })
+            .sort({ updatedAt: -1 })
+            .limit(words.length ? SEARCH_CANDIDATES : limit)
+            .select("title content category labels color pinned archived user createdAt updatedAt")
+            .lean();
+        res.json({ ...rankNotes(candidates, words, { limit, ownerId: uid }), words });
+    })
+);
 
 router.route("/:id").put(
     protect,

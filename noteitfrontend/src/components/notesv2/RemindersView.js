@@ -11,6 +11,7 @@ import {
     BellSlash,
     CheckLg,
     ChevronRight,
+    GeoAltFill,
     JournalText,
     Pencil,
     Plus,
@@ -20,10 +21,12 @@ import {
 import {
     JUST_RANG_MS,
     SNOOZE_CHOICES,
+    formatRadius,
     formatRelative,
     formatWhen,
     groupPending,
     inOneHour,
+    isPlace,
     isRepeating,
     justRang,
     repeatLabel,
@@ -61,6 +64,16 @@ const RepeatBadge = ({ repeat }) => {
         </span>
     );
 };
+
+// Where a place reminder rings: "Office · within 200 m · every time".
+const PlaceMeta = ({ location }) => (
+    <span className="nv2-rem-place" title={`Rings when you open NoteIt within ${formatRadius(location.radius)} of ${location.name}`}>
+        <GeoAltFill aria-hidden="true" />
+        <span className="nv2-rem-sr">At </span>
+        {location.name}
+        <span className="nv2-rem-place-sub"> · within {formatRadius(location.radius)}{location.every ? " · every time" : ""}</span>
+    </span>
+);
 
 // Snooze presets plus Done, as a strip of big buttons under a reminder that is due or just rang.
 const QuickActions = ({ label, now, busy, onSnooze, onDone, doneTitle }) => (
@@ -101,13 +114,14 @@ const readDismissed = () => {
 const ReminderRow = ({ reminder, now, busy, onDone, onSnooze, onSnoozePreset, onEdit, onDelete, onOpenNote }) => {
     const [snoozeEl, setSnoozeEl] = useState(null);
     const [moreEl, setMoreEl] = useState(null);
-    const overdue = new Date(reminder.date) < now;
+    const atPlace = isPlace(reminder);
+    const overdue = !atPlace && new Date(reminder.date) < now;
     const repeating = isRepeating(reminder);
     const label = reminder.description || noteTitle(reminder.note);
-    const doneTitle = repeating ? "Done — skip to the next one" : "Mark done";
+    const doneTitle = repeating ? "Done — skip to the next one" : atPlace && reminder.location.every ? "Done — stop reminding me here" : "Mark done";
 
     return (
-        <li className={`nv2-rem ${overdue ? "overdue has-quick" : ""}`}>
+        <li className={`nv2-rem ${overdue ? "overdue has-quick" : ""} ${atPlace ? "place" : ""}`}>
             <button type="button" className="nv2-rem-done" onClick={() => onDone(reminder)} aria-label={`${doneTitle}: ${label}`} title={doneTitle}>
                 <span className="nv2-rem-circle" aria-hidden="true">
                     <CheckLg />
@@ -116,19 +130,25 @@ const ReminderRow = ({ reminder, now, busy, onDone, onSnooze, onSnoozePreset, on
             <div className="nv2-rem-body">
                 <div className="nv2-rem-text">{label}</div>
                 <div className="nv2-rem-meta">
-                    <RepeatBadge repeat={reminder.repeat} />
-                    <span className="nv2-rem-time" title={new Date(reminder.date).toLocaleString()}>
-                        {repeating && !overdue && <span className="nv2-rem-sr">Next: </span>}
-                        {formatWhen(reminder.date, now)}
-                    </span>
-                    <span className="nv2-rem-rel">{formatRelative(reminder.date, now)}</span>
+                    {atPlace ? (
+                        <PlaceMeta location={reminder.location} />
+                    ) : (
+                        <>
+                            <RepeatBadge repeat={reminder.repeat} />
+                            <span className="nv2-rem-time" title={new Date(reminder.date).toLocaleString()}>
+                                {repeating && !overdue && <span className="nv2-rem-sr">Next: </span>}
+                                {formatWhen(reminder.date, now)}
+                            </span>
+                            <span className="nv2-rem-rel">{formatRelative(reminder.date, now)}</span>
+                        </>
+                    )}
                 </div>
                 {reminder.note && <NoteChip note={reminder.note} label={label} onOpenNote={onOpenNote} />}
             </div>
             <div className="nv2-rem-actions">
                 {/* Due ones get the quick strip below instead; a repeating series is moved with Edit
-                    (snoozing one that isn't due would just add a copy). */}
-                {!overdue && !repeating && (
+                    (snoozing one that isn't due would just add a copy); a place reminder has no time. */}
+                {!overdue && !repeating && !atPlace && (
                     <button
                         type="button"
                         className="nv2-icon-btn"
@@ -218,10 +238,11 @@ const ReminderRow = ({ reminder, now, busy, onDone, onSnooze, onSnoozePreset, on
 const JustRangRow = ({ reminder, now, busy, onSnoozePreset, onDismiss, onOpenNote }) => {
     const label = reminder.description || noteTitle(reminder.note);
     const repeating = isRepeating(reminder);
+    const atPlace = isPlace(reminder);
     return (
         <li className="nv2-rem rang has-quick">
             <span className="nv2-rem-done static" aria-hidden="true">
-                <BellFill className="nv2-rem-bell" />
+                {atPlace ? <GeoAltFill className="nv2-rem-bell" /> : <BellFill className="nv2-rem-bell" />}
             </span>
             <div className="nv2-rem-body">
                 <div className="nv2-rem-text">{label}</div>
@@ -230,24 +251,37 @@ const JustRangRow = ({ reminder, now, busy, onSnoozePreset, onDismiss, onOpenNot
                     <span className="nv2-rem-rel">{formatRelative(reminder.firedAt, now)}</span>
                     {repeating && <RepeatBadge repeat={reminder.repeat} />}
                     {repeating && <span>Next: {formatWhen(reminder.date, now)}</span>}
+                    {atPlace && <PlaceMeta location={reminder.location} />}
                 </div>
                 {reminder.note && <NoteChip note={reminder.note} label={label} onOpenNote={onOpenNote} />}
             </div>
-            <QuickActions
-                label={label}
-                now={now}
-                busy={busy}
-                onSnooze={(preset) => onSnoozePreset(reminder, preset)}
-                onDone={() => onDismiss(reminder)}
-                doneTitle="Done — clear it from here"
-            />
+            {atPlace ? (
+                <div className="nv2-rem-quick" role="group" aria-label={`Clear: ${label}`}>
+                    <button type="button" className="nv2-rem-quick-btn done" disabled={busy} onClick={() => onDismiss(reminder)} title="Done — clear it from here">
+                        <CheckLg aria-hidden="true" /> Done
+                    </button>
+                </div>
+            ) : (
+                <QuickActions
+                    label={label}
+                    now={now}
+                    busy={busy}
+                    onSnooze={(preset) => onSnoozePreset(reminder, preset)}
+                    onDone={() => onDismiss(reminder)}
+                    doneTitle="Done — clear it from here"
+                />
+            )}
         </li>
     );
 };
 
 const PastRow = ({ reminder, now, onEdit, onDelete, onOpenNote }) => {
     const label = reminder.description || noteTitle(reminder.note);
-    const status = reminder.firedAt ? `Reminded ${formatWhen(reminder.firedAt, now)}` : `Done · was due ${formatWhen(reminder.date, now)}`;
+    const status = reminder.firedAt
+        ? `Reminded ${formatWhen(reminder.firedAt, now)}${isPlace(reminder) ? ` at ${reminder.location.name}` : ""}`
+        : isPlace(reminder)
+            ? `Done · was for ${reminder.location.name}`
+            : `Done · was due ${formatWhen(reminder.date, now)}`;
     return (
         <li className="nv2-rem past">
             <span className="nv2-rem-done static" aria-hidden="true">
@@ -410,9 +444,10 @@ const RemindersView = ({
     const rowProps = { now, onDone, onSnooze, onSnoozePreset: snoozePreset, onEdit, onDelete, onOpenNote };
 
     // Rang recently and not cleared: one-offs from the past list (unless snoozed back into the
-    // pending one meanwhile) and repeating ones, which stay pending at their next time.
+    // pending one meanwhile), repeating ones, which stay pending at their next time, and place
+    // reminders that ring on every arrival.
     const pendingIds = new Set(reminders.map((r) => r._id));
-    const rang = [...past.items.filter((r) => !pendingIds.has(r._id)), ...reminders.filter(isRepeating)]
+    const rang = [...past.items.filter((r) => !pendingIds.has(r._id)), ...reminders.filter((r) => isRepeating(r) || (isPlace(r) && r.location.every))]
         .filter((r) => justRang(r, now) && dismissed[r._id] !== String(r.firedAt))
         .sort((a, b) => new Date(b.firedAt) - new Date(a.firedAt));
 
@@ -500,7 +535,7 @@ const RemindersView = ({
                             <Alarm size={30} />
                         </div>
                         <h2>No upcoming reminders</h2>
-                        <p>Set one for anything, or use the bell on a note to be reminded about it.</p>
+                        <p>Set one for a time or a place, or use the bell on a note to be reminded about it.</p>
                         <button type="button" className="nv2-btn primary" onClick={onAdd}>
                             <Plus aria-hidden="true" size={20} /> New reminder
                         </button>

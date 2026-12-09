@@ -1,7 +1,8 @@
 import React from "react";
-import { Archive, Bell, BellFill, BoxArrowUp, CheckSquare, Palette, PeopleFill, PinAngle, PinAngleFill, Trash } from "react-bootstrap-icons";
+import { Archive, Bell, BellFill, BoxArrowUp, CheckSquare, GeoAltFill, Palette, PeopleFill, PinAngle, PinAngleFill, Trash } from "react-bootstrap-icons";
 import { editedLabel, fullDate, isDefaultColor, noteLabels, noteTitle, plainText } from "./notesv2/noteUtils";
-import { formatShort, formatWhen } from "./notesv2/reminderUtils";
+import { isPlace, reminderShort, reminderWhen } from "./notesv2/reminderUtils";
+import Highlight from "./notesv2/Highlight";
 
 // Label chips shown on a card; the rest collapse into "+N".
 const CARD_LABELS = 3;
@@ -11,6 +12,9 @@ const CARD_LABELS = 3;
  * progress, and its colour, pin and next reminder. Actions (remind, colour, archive, pin — or
  * unarchive / delete for an archived note) show on hover with a mouse, and always
  * (`inlineActions`) on touch screens and in the phone layout, where there is no hover.
+ *
+ * As a search result (`result`): the preview is the snippet around the match, with the matched
+ * words marked in it and in the title, and an archived / shared note says so.
  */
 const NotesV2LeftCard = ({
     note,
@@ -19,6 +23,7 @@ const NotesV2LeftCard = ({
     reminder = null,
     now,
     inlineActions = false,
+    result = false,
     onOpen,
     onTogglePin,
     onColor,
@@ -28,7 +33,8 @@ const NotesV2LeftCard = ({
     onDelete,
 }) => {
     const colored = !isDefaultColor(note.color);
-    const preview = plainText(note.content).slice(0, 160);
+    const snippet = result && note.snippet ? note.snippet : null;
+    const preview = snippet ? snippet.text : plainText(note.content).slice(0, 160);
     const title = noteTitle(note);
     const labels = noteLabels(note);
     const checklist = note.checklist && note.checklist.total > 0 ? note.checklist : null;
@@ -62,8 +68,20 @@ const NotesV2LeftCard = ({
                     }
                 }}
             >
-                <h3 className="nv2-card-title">{title}</h3>
-                {preview && <p className="nv2-card-preview">{preview}</p>}
+                <h3 className="nv2-card-title">{result ? <Highlight text={title} ranges={note.titleRanges} /> : title}</h3>
+                {preview && (
+                    <p className="nv2-card-preview">
+                        {snippet ? (
+                            <>
+                                {snippet.leading && "…"}
+                                <Highlight text={snippet.text} ranges={snippet.ranges} />
+                                {snippet.trailing && "…"}
+                            </>
+                        ) : (
+                            preview
+                        )}
+                    </p>
+                )}
                 {labels.length > 0 && (
                     // inside the card's button: spans, since a button's content is read as plain text
                     <div className="nv2-card-labels">
@@ -100,15 +118,20 @@ const NotesV2LeftCard = ({
                         </span>
                     )}
                     {reminder && (
-                        <span className="nv2-card-bell" title={`Reminder: ${formatWhen(reminder.date, now)}`}>
-                            <BellFill aria-hidden="true" />
+                        <span className="nv2-card-bell" title={`Reminder: ${reminderWhen(reminder, now)}`}>
+                            {isPlace(reminder) ? <GeoAltFill aria-hidden="true" /> : <BellFill aria-hidden="true" />}
                             <span className="visually-hidden">Reminder </span>
-                            {formatShort(reminder.date, now)}
+                            {reminderShort(reminder, now)}
                         </span>
                     )}
-                    {variant === "shared" && (
+                    {(variant === "shared" || (result && note.shared)) && (
                         <span className="nv2-card-tag">
                             <PeopleFill aria-hidden="true" /> Shared
+                        </span>
+                    )}
+                    {result && note.archived && (
+                        <span className="nv2-card-tag">
+                            <Archive aria-hidden="true" /> Archived
                         </span>
                     )}
                 </div>

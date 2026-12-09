@@ -29,20 +29,25 @@ import ShareSheet from "./notesv2/ShareSheet";
 import HistorySheet from "./notesv2/HistorySheet";
 import LabelEditor from "./notesv2/LabelEditor";
 import checklistPlugin, { checklistEditorOptions } from "./notesv2/checklistPlugin";
+import MobileFormatBar from "./notesv2/MobileFormatBar";
 import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor, noteLabels } from "./notesv2/noteUtils";
-import { formatWhen } from "./notesv2/reminderUtils";
+import { isPlace, reminderWhen } from "./notesv2/reminderUtils";
+import { GeoAltFill } from "react-bootstrap-icons";
 
 const editorOptions = {
     // Passing plugins replaces suneditor-react's default (all of SunEditor's), so list them all.
     plugins: { ...sunEditorPlugins, checklist: checklistPlugin },
     // Keeps the checklist class / data-checked when SunEditor cleans the HTML it saves.
     ...checklistEditorOptions,
+    // On phones this toolbar is hidden and MobileFormatBar drives the same plugins, so every
+    // plugin it needs (formatBlock, list, checklist, link) has to be listed here.
     buttonList: [
-        ["bold", "underline", "italic", "fontSize"],
+        ["formatBlock", "bold", "underline", "italic", "strike", "fontSize"],
         ["fontColor", "hiliteColor"],
         ["align", "horizontalRule", "list", "checklist"],
         ["table", "link"],
     ],
+    formats: ["p", "h1", "h2", "h3"],
     fontSize: [12, 13, 14, 16, 18, 20],
     // SunEditor's own sticky toolbar pins at top:0, under the fixed navbar; NotesV2.css makes
     // the toolbar stick below the navbar (phones) or at the top of the editor pane (desktop).
@@ -138,6 +143,8 @@ const NotesV2Detailed = ({
     const [colorEl, setColorEl] = useState(null);
     const [shareOpen, setShareOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
+    // The SunEditor instance, as state too: the phone formatting bar mounts once it exists.
+    const [editorInst, setEditorInst] = useState(null);
 
     const titleRef = useRef(note.title || "");
     const contentRef = useRef("");
@@ -461,8 +468,8 @@ const NotesV2Detailed = ({
                     <div className="nv2-doc-chips">
                         {reminders.slice(0, 3).map((r) => (
                             <button key={r._id} type="button" className="nv2-bell-chip" onClick={() => onEditReminder(r)} title="Edit reminder">
-                                <BellFill aria-hidden="true" />
-                                {formatWhen(r.date, now)}
+                                {isPlace(r) ? <GeoAltFill aria-hidden="true" /> : <BellFill aria-hidden="true" />}
+                                {reminderWhen(r, now)}
                             </button>
                         ))}
                         {reminders.length > 3 && (
@@ -501,6 +508,7 @@ const NotesV2Detailed = ({
                                 hideToolbar={readOnly}
                                 getSunEditorInstance={(inst) => {
                                     instRef.current = inst;
+                                    setEditorInst(inst);
                                 }}
                                 onLoad={() => handlers.current.load()}
                                 onChange={(html) => handlers.current.change(html)}
@@ -510,6 +518,9 @@ const NotesV2Detailed = ({
                 </div>
 
             </div>
+
+            {/* Phones: the formatting bar docks at the bottom, above the keyboard. */}
+            {compact && !readOnly && loadState === "ready" && editorInst && <MobileFormatBar editor={editorInst} disabled={aiLoading} />}
 
             <Menu
                 anchorEl={menuEl}

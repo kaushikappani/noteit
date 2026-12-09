@@ -54,6 +54,8 @@ async function snoozeReminder(reminderId, userId, preset) {
 
     const reminder = await findOwn(reminderId, userId);
     if (!reminder) return null;
+    // A place reminder has no time to move: it rings again on the next arrival (or is finished).
+    if (reminder.location) return reminder.populate("note", "title");
 
     if (!isRepeating(reminder.repeat)) {
         const moved = await Remainder.findOneAndUpdate(
@@ -85,7 +87,10 @@ async function completeReminder(reminderId, userId, { occurrence, skip = false }
 
     if (!isRepeating(reminder.repeat)) {
         cancelReminder(reminder._id);
-        if (!reminder.expired) {
+        // "Done" on the notification of a place reminder that rings on every arrival (it carries
+        // the occurrence) only clears the notification; "done" in the app finishes the reminder.
+        const everyArrival = !!(reminder.location && reminder.location.every);
+        if (!reminder.expired && !(everyArrival && occurrence)) {
             reminder.expired = true;
             await reminder.save();
         }

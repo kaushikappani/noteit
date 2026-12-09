@@ -98,11 +98,64 @@ export const formatRelative = (value, now = new Date()) => {
     return diff >= 0 ? `in ${text}` : `${text} ago`;
 };
 
+/* ---------- place reminders ---------- */
+
+/** Tied to a place rather than a time: rings on arrival (location: { name, lat, lng, radius, every }). */
+export const isPlace = (reminder) => !!(reminder && reminder.location && typeof reminder.location.lat === "number");
+
+export const RADIUS_OPTIONS = [
+    { metres: 100, label: "100 m" },
+    { metres: 250, label: "250 m" },
+    { metres: 500, label: "500 m" },
+    { metres: 1000, label: "1 km" },
+];
+export const DEFAULT_RADIUS = 200;
+
+export const formatRadius = (metres) => {
+    const m = Number(metres) || 0;
+    return m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 1 : 0)} km` : `${Math.round(m)} m`;
+};
+
+/** When a reminder rings, in words: "At Office" for a place reminder, else its time. */
+export const reminderWhen = (reminder, now = new Date()) =>
+    isPlace(reminder) ? `At ${reminder.location.name}` : formatWhen(reminder.date, now);
+
+/** The compact form for a note card's bell: the place's name, or the short time. */
+export const reminderShort = (reminder, now = new Date()) =>
+    isPlace(reminder) ? reminder.location.name : formatShort(reminder.date, now);
+
+/** Pending reminders in time order; place reminders (no time) at the end. */
+export const byDue = (a, b) => {
+    const t = (r) => (isPlace(r) || !r.date ? Infinity : new Date(r.date).getTime());
+    return t(a) - t(b);
+};
+
+/** Great-circle distance in metres (haversine) — the in-app arrival check. */
+export const distanceMetres = (lat1, lng1, lat2, lng2) => {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+};
+
+/** Window event fired whenever a page changes reminders, so the arrival watcher reloads them. */
+export const REMINDERS_CHANGED = "noteit:reminders-changed";
+export const announceRemindersChanged = () => {
+    try {
+        window.dispatchEvent(new Event(REMINDERS_CHANGED));
+    } catch (e) {
+        // very old browsers: the watcher still refreshes when the app comes back to the front
+    }
+};
+
 /** Pending reminders in display groups, soonest first. Empty groups are left out. */
 export const groupPending = (reminders, now = new Date()) => {
     const today = startOfDay(now).getTime();
     const groups = [
         { id: "overdue", label: "Overdue", items: [] },
+        { id: "place", label: "When you get there", items: [] },
         { id: "today", label: "Today", items: [] },
         { id: "tomorrow", label: "Tomorrow", items: [] },
         { id: "week", label: "This week", items: [] },
@@ -110,8 +163,12 @@ export const groupPending = (reminders, now = new Date()) => {
     ];
     const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
     [...reminders]
-        .sort((a, b) => new Date(a.date) - new Date(b.date))
+        .sort(byDue)
         .forEach((r) => {
+            if (isPlace(r)) {
+                byId.place.items.push(r);
+                return;
+            }
             const d = new Date(r.date);
             const day = startOfDay(d).getTime();
             if (d < now) byId.overdue.items.push(r);
@@ -205,7 +262,7 @@ export const justRang = (reminder, now = new Date()) => {
     return ago >= -MINUTE && ago < JUST_RANG_MS;
 };
 
-/** Pending reminders per note id, soonest first. */
+/** Pending reminders per note id, soonest first (place reminders last). */
 export const remindersByNote = (reminders) => {
     const map = {};
     reminders.forEach((r) => {
@@ -213,6 +270,26 @@ export const remindersByNote = (reminders) => {
         if (!id) return;
         (map[id] = map[id] || []).push(r);
     });
-    Object.values(map).forEach((list) => list.sort((a, b) => new Date(a.date) - new Date(b.date)));
+    Object.values(map).forEach((list) => list.sort(byDue));
     return map;
+};
+
+/**
+ * Places used by existing reminders (pending and past), most recent first and without repeats,
+ * offered as quick picks in the reminder sheet.
+ */
+export const recentPlaces = (...lists) => {
+    const seen = new Set();
+    const out = [];
+    lists
+        .flat()
+        .filter(isPlace)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))
+        .forEach((r) => {
+            const key = `${r.location.name.toLowerCase()}|${r.location.lat.toFixed(3)},${r.location.lng.toFixed(3)}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push({ name: r.location.name, lat: r.location.lat, lng: r.location.lng, radius: r.location.radius });
+        });
+    return out.slice(0, 6);
 };
