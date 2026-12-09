@@ -69,6 +69,11 @@ const noteModel = mongoose.Schema(
       type: String,
       default: "#202124",
     },
+    // Free-form labels (several per note), trimmed, de-duplicated, case kept as typed.
+    labels: {
+      type: [String],
+      default: [],
+    },
   },
   {
     timestamps: true,
@@ -157,7 +162,7 @@ const expensesModel = mongoose.Schema({
   // message id in sourceRef, so the same email can never become two expenses.
   source: {
     type: String,
-    enum: ["manual", "gmail"],
+    enum: ["manual", "gmail", "telegram", "receipt"],
     default: "manual",
   },
   sourceRef: {
@@ -269,6 +274,32 @@ expenseCorrectionModel.index({ user: 1, modelVersion: 1, createdAt: -1 });
 
 const ExpenseCorrection = mongoose.model("ExpenseCorrection", expenseCorrectionModel);
 
+// ─── Monthly budgets ───────────────────────────────────────────────────────
+// One document per user. `limits` maps category → monthly amount. `alerted`
+// records alerts already sent, as "YYYY-MM|<category>|warning|critical", so
+// each threshold notifies at most once per month.
+const expenseBudgetModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+  limits: { type: Map, of: Number, default: {} },
+  alerted: { type: [String], default: [] },
+}, { timestamps: true });
+
+const ExpenseBudget = mongoose.model("ExpenseBudget", expenseBudgetModel);
+
+// ─── Telegram link ─────────────────────────────────────────────────────────
+// Which Telegram chat belongs to which user (quick capture, reminders, alerts).
+// chatId kept as a string: Telegram ids can exceed 32 bits.
+const telegramLinkModel = mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+  chatId: { type: String, required: true, unique: true },
+  username: { type: String, default: "" },
+  linkedAt: { type: Date, default: Date.now },
+}, { timestamps: true });
+
+const TelegramLink = mongoose.model("TelegramLink", telegramLinkModel);
+
+
+const REMINDER_REPEATS = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
 
 const remainderModel = mongoose.Schema({
   user: {
@@ -297,6 +328,12 @@ const remainderModel = mongoose.Schema({
     default: false
   }, latestNotification: {
     type: Object
+  }, repeat: {
+    // How the reminder recurs. When a repeating reminder fires (or is marked done),
+    // it moves to its next occurrence instead of staying expired.
+    type: String,
+    enum: REMINDER_REPEATS,
+    default: "none",
   }
 }, { timestamps: true })
 
@@ -358,4 +395,5 @@ const TradeBook = mongoose.model("TradeBook", tradeBookModel);
 module.exports = {
   User, Note, NoteHistory, NoteAccess, Expenses, Remainder, Portfolio, TradeBook,
   GmailConnection, ExpenseDraft, GmailSeenMessage, ExpenseCorrection, EXPENSE_CATEGORIES,
+  ExpenseBudget, TelegramLink, REMINDER_REPEATS,
 }
