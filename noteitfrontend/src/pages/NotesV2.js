@@ -215,12 +215,15 @@ const NotesV2 = () => {
             });
             setNotesState({ loading: false, error: null, loaded: true });
         } catch (e) {
-            if (e.response) {
-                // The session is gone (the notes API answers 401/500 then) — as before, back to sign in.
+            if (e.response && e.response.status === 401) {
+                // The session is gone — back to sign in.
                 localStorage.removeItem("userInfo");
                 history.push("/");
                 return;
             }
+            // Anything else (a 5xx while the server restarts during a deploy, say) is worth a retry,
+            // not a sign-out: wiping userInfo here while the cookie stayed valid is what left
+            // MarketDesk asking a signed-in user to sign in.
             setNotesState((s) => ({ loading: false, error: errorMessage(e, "Couldn't load your notes."), loaded: s.loaded }));
         } finally {
             setLoading(false);

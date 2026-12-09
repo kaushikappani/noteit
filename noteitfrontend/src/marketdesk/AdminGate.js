@@ -6,25 +6,47 @@
  * browser believes.
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ensureUserInfo, readUserInfo } from "../utils/session";
 import "./marketdesk.css";
 
 const ADMIN_EMAILS = ["kaushikappani@gmail.com"];
 
 export function currentUser() {
-    try {
-        return JSON.parse(localStorage.getItem("userInfo")) || null;
-    } catch {
-        return null;
-    }
+    return readUserInfo();
 }
 
 export const isAdmin = (user = currentUser()) =>
     !!user?.email && ADMIN_EMAILS.includes(String(user.email).toLowerCase());
 
 export default function AdminGate({ children }) {
-    const user = currentUser();
+    // The userInfo entry can be missing while the cookie session is fine (opened with a live
+    // cookie, the installed app's own storage, cleared storage): ask the server before saying
+    // "Sign in required".
+    const [user, setUser] = useState(currentUser);
+    const [checking, setChecking] = useState(() => !currentUser());
+
+    useEffect(() => {
+        if (!checking) return undefined;
+        let live = true;
+        ensureUserInfo().then((info) => {
+            if (!live) return;
+            setUser(info);
+            setChecking(false);
+        });
+        return () => {
+            live = false;
+        };
+    }, [checking]);
+
+    if (checking) {
+        return (
+            <div className="md-scope" style={{ padding: 40, textAlign: "center", color: "#9aa4b2" }} aria-busy="true">
+                Checking your session…
+            </div>
+        );
+    }
 
     if (!user) {
         return (

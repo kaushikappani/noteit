@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useLayoutEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import axios from "axios";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { Person, PersonFill, PiggyBank, PiggyBankFill, Stars, Sticky, StickyFill, Wallet, WalletFill } from "react-bootstrap-icons";
 import useKeyboardOpen from "../utils/useKeyboardOpen";
+import { ensureUserInfo } from "../utils/session";
 import "./MobileTabBar.css";
 
 // Phones: the same breakpoint as Notes v2's compact layout (MUI's md, 900px).
@@ -35,7 +35,7 @@ const hasUserInfo = () => {
 
 /**
  * Signed in = the login's localStorage entry, or (when that's missing but the cookie session
- * isn't, e.g. storage was cleared) the server says so.
+ * isn't, e.g. storage was cleared) the server says so — and then the entry is restored.
  */
 function useSignedIn(pathname, wanted) {
     const local = hasUserInfo(); // read on every render: sign-in and sign-out change it without telling us
@@ -48,10 +48,7 @@ function useSignedIn(pathname, wanted) {
     useEffect(() => {
         if (local || confirmed || !wanted) return undefined;
         let live = true;
-        axios
-            .get("/api/users/info", { withCredentials: true })
-            .then(() => live && setConfirmed(true))
-            .catch(() => {});
+        ensureUserInfo().then((info) => live && info && setConfirmed(true));
         return () => {
             live = false;
         };

@@ -6,6 +6,7 @@ import Loading from '../components/Loading';
 import "./page.css";
 import Header from '../components/Header';
 import { isMobile } from 'react-device-detect';
+import { ensureUserInfo } from '../utils/session';
 
 
 const Landingpage = ({ history }) => {
@@ -37,9 +38,12 @@ const Landingpage = ({ history }) => {
     }
     const verifyToken = async() => {
         try {
-            const { data } = await axios.get("/api/users/verifytoken", {
+            await axios.get("/api/users/verifytoken", {
                 withCredentials: true,
             });
+            // Signed in by cookie, not by this form: put back the userInfo entry the client-side
+            // gates read (MarketDesk said "Sign in required" without it).
+            await ensureUserInfo();
             history.push("/notesv2");
             
         } catch (err) {
