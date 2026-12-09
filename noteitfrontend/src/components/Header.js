@@ -4,32 +4,20 @@ import { Link, useHistory } from 'react-router-dom';
 import { Archive, CloudCheck, CurrencyRupee, GraphUp, Grid, PiggyBank, PiggyBankFill } from "react-bootstrap-icons";
 import { Spinner } from 'react-bootstrap';
 import Icon from "./noteIcon.jpg";
-import axios from "axios";
 import { Button, Avatar } from '@mui/material';
 import { isAdmin } from "../marketdesk/AdminGate";
-import { getSyncState } from "../utils/serviceWorker";
+import { logout } from "../utils/logout";
 
 const Header = (props) => {
     const history = useHistory();
 
-    const handleLogout = async () => {
-        // Edits made offline stay queued on this device and are sent at the next sign-in here.
-        const { pending } = getSyncState();
-        if (pending > 0) {
-            const what = pending === 1 ? "A note edit made offline hasn't" : `${pending} note edits made offline haven't`;
-            if (!window.confirm(`${what} synced yet. It will be sent the next time you sign in on this device. Log out anyway?`)) return;
-        }
-        localStorage.removeItem("userInfo");
-        try {
-            await axios.get("/api/users/logout", { withCredentials: true });
-        } catch (e) {
-            // Offline: still leave; the server-side session is ended at the next logout or expiry.
-        }
-        history.push("/");
-    };
+    const handleLogout = () => logout(history);
 
+    // nit-header: on phones with the bottom tab bar the navbar is hidden and this wrapper shrinks
+    // to a status-bar spacer (MobileTabBar.css); Profile has the logout there. Pages whose controls
+    // only live in the navbar (the stock screener's auto-reload) keep it: nit-header--keep.
     return (
-        <div style={{ margin: "90px" }}>
+        <div className={`nit-header${props.page === "stocks" ? " nit-header--keep" : ""}`} style={{ margin: "90px" }}>
             <Navbar className="navbar fixed-top navbar-expand navbar-dark bg-dark" expand="sm">
                 <Container className="m-auto">
                     <Navbar.Brand>

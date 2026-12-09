@@ -29,6 +29,7 @@ import {
 } from "../components/notesv2/noteUtils";
 import { formatWhen, remindersByNote } from "../components/notesv2/reminderUtils";
 import ChatPage from "./NoteItChat";
+import useRefreshOnReturn from "../utils/useRefreshOnReturn";
 import "./NotesV2.css";
 
 // On phones the open note gets its own history entry, so the system/browser back
@@ -278,6 +279,14 @@ const NotesV2 = () => {
         if (archived.loaded) fetchArchived();
         if (past.loaded) fetchPast();
     };
+
+    // Back in the app after a while: pick up notes saved elsewhere (Telegram, another device).
+    // Reminders already refetch on every return (above), so only the note lists here.
+    useRefreshOnReturn(() => {
+        fetchNotes();
+        fetchShared();
+        if (archived.loaded) fetchArchived();
+    });
 
     useEffect(() => {
         mounted.current = true;

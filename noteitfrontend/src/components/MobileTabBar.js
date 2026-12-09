@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useLayoutEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import axios from "axios";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -77,14 +77,16 @@ const MobileTabBar = () => {
     const noteOpen = pathname === "/notesv2" && hash === NOTE_HASH; // the note has the whole screen
     const visible = wanted && !keyboardOpen && !noteOpen;
 
-    useEffect(() => {
+    // Layout effects: the classes must be on <body> before the first paint, or the header shows for a
+    // frame and pages that measure the navbar (Notes v2, Ask AI) read its old height.
+    useLayoutEffect(() => {
         document.body.classList.toggle("nit-has-tabbar", visible);
         document.documentElement.style.setProperty("--nit-tabbar-h", visible ? TABBAR_H : "0px");
     }, [visible]);
 
     // The bar belongs on this screen, even while the keyboard or an open note hides it: the header
     // drops the links the bar repeats without them popping back in mid-typing.
-    useEffect(() => {
+    useLayoutEffect(() => {
         document.body.classList.toggle("nit-tabbar-route", wanted);
     }, [wanted]);
 

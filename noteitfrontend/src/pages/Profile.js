@@ -8,6 +8,7 @@ import Mainscreen from '../components/Mainscreen';
 import SessionsCard from '../components/SessionsCard';
 import GmailLinkCard from '../components/GmailLinkCard';
 import TelegramLinkCard from '../components/TelegramLinkCard';
+import AccountCard from '../components/AccountCard';
 import { CheckCircleFill,XCircleFill } from 'react-bootstrap-icons';
 import "./profile.css"
 
@@ -229,6 +230,7 @@ const Profile = () => {
                   <SessionsCard />
                   <GmailLinkCard />
                   <TelegramLinkCard />
+                  <AccountCard user={update} />
                 </Col>
               </Row>
             </div>

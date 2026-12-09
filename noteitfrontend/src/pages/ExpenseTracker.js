@@ -26,6 +26,7 @@ import RecurringCard from '../components/expenses/RecurringCard';
 import ExportControl from '../components/expenses/ExportControl';
 import GmailConnect from '../components/expenses/GmailConnect';
 import PendingDrafts from '../components/expenses/PendingDrafts';
+import useRefreshOnReturn from '../utils/useRefreshOnReturn';
 import {
     acceptDraft as acceptDraftRequest, declineDraft as declineDraftRequest, getDrafts, getGmailStatus, gmailResultMessage,
     readGmailResult, stripGmailQuery, syncGmail,
@@ -151,6 +152,10 @@ const ExpenseTracker = () => {
         setDataVersion((v) => v + 1);
         loadYear(year, true);
     }, [loadYear, year]);
+
+    // Back in the app after a while: pick up expenses added elsewhere (Gmail, Telegram, a receipt
+    // on another device). Phones have no header refresh button any more.
+    useRefreshOnReturn(refresh);
 
     useEffect(() => {
         const fetchUser = async () => {

@@ -160,3 +160,21 @@
   .ss-btn { width: calc(100% - 44px); margin-left: 44px; } /* under the text, past the icon */
   .ss-card > .ss-btn { width: 100%; margin-left: 0; } /* a button on its own, not in a row */
 }
+
+/* Account card (Profile): logout + MarketDesk. */
+.nit-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.nit-account-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 150px;
+  text-decoration: none;
+  color: inherit;
+}
+.nit-account-btn.danger { color: #f6a3a3; }
+a.nit-account-btn:hover { color: inherit; text-decoration: none; }

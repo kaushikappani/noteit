@@ -136,6 +136,30 @@
     display: none;
   }
 
+  /* Header: with the tab bar it only repeated things (brand, archive chip, Profile tab), so the
+     navbar goes and its 90px wrapper (an inline margin, hence !important) shrinks to a spacer for
+     the status bar. Logout and MarketDesk live on Profile; Notes and Expenses refresh themselves
+     when you come back to the app. nit-header--keep: pages with controls only the navbar has. */
+  body.nit-tabbar-route .nit-header:not(.nit-header--keep) {
+    margin: 0 !important;
+    height: calc(env(safe-area-inset-top, 0px) + 12px);
+  }
+  body.nit-tabbar-route .nit-header:not(.nit-header--keep) .navbar {
+    display: none;
+  }
+  /* What was positioned against the navbar now starts at the status bar. Notes v2 measures the
+     navbar (0 now) but its CSS assumed the 90px wrapper; Ask AI falls back to 56px without one. */
+  body.nit-tabbar-route .notesv2-compact .nv2-shell {
+    margin-top: 0;
+  }
+  body.nit-tabbar-route .notesv2-compact .nv2-search-wrap,
+  body.nit-tabbar-route .notesv2-compact .nv2-editor .sun-editor .se-toolbar {
+    top: env(safe-area-inset-top, 0px);
+  }
+  body.nit-tabbar-route .nit-ask-shell {
+    top: env(safe-area-inset-top, 0px);
+  }
+
   /* Notes v2: the new-note FAB and its toasts sit above the bar (FAB: 56px tall). The list's own
      bottom room only needs to cover the FAB now; the body pads for the bar (index.css). */
   body.nit-has-tabbar .nv2-fab {
