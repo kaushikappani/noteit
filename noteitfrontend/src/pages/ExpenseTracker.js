@@ -27,6 +27,7 @@ import ExportControl from '../components/expenses/ExportControl';
 import GmailConnect from '../components/expenses/GmailConnect';
 import PendingDrafts from '../components/expenses/PendingDrafts';
 import useRefreshOnReturn from '../utils/useRefreshOnReturn';
+import PullToRefresh from '../components/PullToRefresh';
 import {
     acceptDraft as acceptDraftRequest, declineDraft as declineDraftRequest, getDrafts, getGmailStatus, gmailResultMessage,
     readGmailResult, stripGmailQuery, syncGmail,
@@ -150,7 +151,7 @@ const ExpenseTracker = () => {
     const refresh = useCallback(() => {
         cache.current = {};
         setDataVersion((v) => v + 1);
-        loadYear(year, true);
+        return loadYear(year, true); // pull-to-refresh keeps its spinner until this settles
     }, [loadYear, year]);
 
     // Back in the app after a while: pick up expenses added elsewhere (Gmail, Telegram, a receipt
@@ -458,6 +459,7 @@ const ExpenseTracker = () => {
 
             <Container style={{ padding: "0px" }}>
                 <Header page="expense" user={user} loading={loading} fetchNotes={refresh} />
+                <PullToRefresh onRefresh={refresh} />
 
                 <div className="xp-wrap">
                     {gmail && (

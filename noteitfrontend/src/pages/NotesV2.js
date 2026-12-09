@@ -30,6 +30,7 @@ import {
 import { formatWhen, remindersByNote } from "../components/notesv2/reminderUtils";
 import ChatPage from "./NoteItChat";
 import useRefreshOnReturn from "../utils/useRefreshOnReturn";
+import PullToRefresh from "../components/PullToRefresh";
 import "./NotesV2.css";
 
 // On phones the open note gets its own history entry, so the system/browser back
@@ -1163,6 +1164,11 @@ const NotesV2 = () => {
         >
             {/* The floating chat button would sit on top of the note text on a phone; it stays on the list view. */}
             <ChatPage reload={fetchNotes} hideLauncher={isCompact && mobileView === "note"} />
+            {/* Phones: pull down on the list to refresh (the header's refresh button is hidden there). */}
+            <PullToRefresh
+                disabled={!isCompact || mobileView === "note"}
+                onRefresh={() => Promise.all([fetchNotes(), fetchShared(), fetchReminders()])}
+            />
 
             <Header page="notes" fetchNotes={reloadAll} user={user} loading={busy > 0} />
 

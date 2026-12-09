@@ -1,0 +1,64 @@
+/* Pull-to-refresh badge (PullToRefresh.js). Hangs just above the top edge and follows the finger
+   down; design language of NotesV2.css (dark surface, accent). */
+
+/* While mounted on a phone: no browser pull-to-refresh/bounce fighting ours. */
+html.nit-ptr-on,
+html.nit-ptr-on body {
+  overscroll-behavior-y: contain;
+}
+
+.nit-ptr {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 50%;
+  z-index: 1036; /* over page content and the tab bar's layer, under sheets and modals */
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #2b2b33;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  color: #b8b0ff;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s;
+}
+.nit-ptr.is-dragging {
+  transition: none; /* follow the finger */
+}
+.nit-ptr-arrow {
+  font-size: 1.15rem;
+  transition: transform 0.18s;
+}
+.nit-ptr-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(184, 176, 255, 0.25);
+  border-top-color: #b8b0ff;
+  animation: nit-ptr-spin 0.7s linear infinite;
+}
+@keyframes nit-ptr-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nit-ptr,
+  .nit-ptr-arrow {
+    transition: none;
+  }
+  .nit-ptr-spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+.nit-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
