@@ -1,25 +1,52 @@
 {
+    "id": "/?source=pwa",
+    "name": "NoteIt",
+    "short_name": "NoteIt",
+    "description": "Notes, reminders, expenses and your portfolio in one place — notes keep working offline.",
+    "start_url": "/?source=pwa",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "any",
     "theme_color": "#303030",
     "background_color": "#222222",
+    "dir": "auto",
+    "lang": "en-IN",
+    "categories": ["productivity", "finance"],
     "icons": [
         {
             "purpose": "maskable",
             "sizes": "512x512",
-            "src": "icon512_maskable.png",
+            "src": "/icon512_maskable.png",
             "type": "image/png"
         },
         {
             "purpose": "any",
             "sizes": "512x512",
-            "src": "icon512_rounded.png",
+            "src": "/icon512_rounded.png",
             "type": "image/png"
         }
     ],
-    "orientation": "any",
-    "display": "fullscreen",
-    "dir": "auto",
-    "lang": "en-IN",
-    "name": "NoteIt",
-    "short_name": "NoteIt",
-    "start_url": "/?source=pwa"
+    "shortcuts": [
+        {
+            "name": "Notes",
+            "short_name": "Notes",
+            "description": "Your notes and reminders",
+            "url": "/notesv2",
+            "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
+        },
+        {
+            "name": "Expenses",
+            "short_name": "Expenses",
+            "description": "Add and review expenses",
+            "url": "/expensetracker",
+            "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
+        },
+        {
+            "name": "Ask AI",
+            "short_name": "Ask AI",
+            "description": "Ask the NoteIt AI assistant",
+            "url": "/genai",
+            "icons": [{ "src": "/icon512_rounded.png", "sizes": "512x512", "type": "image/png" }]
+        }
+    ]
 }
