@@ -1,16 +1,399 @@
-.profilePic {
-  width: 60%;
+/*
+ * Profile (/profile). Design language of Notes v2 / expenses (see the top of NotesV2.css): dark
+ * surfaces, hairline borders, muted metadata, the #667eea → #764ba2 accent, 12–18px radii.
+ * The connection/session/account cards below are .ss-card (components/css/sessions.css); this
+ * page's own cards (.pf-card) share their surface so the page reads as one column.
+ * Every class is prefixed pf-.
+ */
+
+.pf-page {
+  --pf-surface: rgba(255, 255, 255, 0.04);
+  --pf-surface-2: rgba(255, 255, 255, 0.07);
+  --pf-border: rgba(255, 255, 255, 0.09);
+  --pf-text: rgba(255, 255, 255, 0.94);
+  --pf-text-2: rgba(255, 255, 255, 0.62);
+  --pf-text-3: rgba(255, 255, 255, 0.48);
+  --pf-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --pf-accent-text: #b8b0ff;
+  --pf-good: #6fd472;
+  --pf-bad: #f48c8c;
+  --pf-warn: #f3c969;
+  color: var(--pf-text);
+  display: flow-root; /* contains the header wrapper's margin */
+}
+
+.pf-main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 4px calc(16px + env(safe-area-inset-right, 0px)) 32px calc(16px + env(safe-area-inset-left, 0px));
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.pf-hero {
   display: flex;
   align-items: center;
-  padding: 20px;
-  border-radius: 100%;
+  gap: 18px;
+  padding: 8px 4px 18px;
 }
-.profileContainer {
+.pf-hero-text {
+  min-width: 0;
   display: flex;
-  margin: 20px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
-@media only screen and (max-width: 768px) {
-  .profileContainer {
-    flex-direction: column-reverse;
+.pf-name {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.pf-email {
+  margin: 0;
+  color: var(--pf-text-2);
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.pf-avatar {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pf-accent);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(122, 111, 240, 0.25);
+}
+.pf-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+.pf-avatar-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.pf-avatar-cam {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #2b2b33;
+  border: 2px solid #222;
+  color: var(--pf-accent-text);
+  font-size: 0.95rem;
+}
+.pf-avatar:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.pf-avatar:focus-visible {
+  outline: 2px solid var(--pf-accent-text);
+  outline-offset: 3px;
+}
+
+.pf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.pf-badge.ok {
+  color: var(--pf-good);
+  background: rgba(111, 212, 114, 0.12);
+}
+.pf-badge.warn {
+  color: var(--pf-warn);
+  background: rgba(243, 201, 105, 0.12);
+}
+
+.pf-photo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(122, 111, 240, 0.12);
+  border: 1px solid rgba(122, 111, 240, 0.3);
+  font-weight: 600;
+}
+.pf-photo-bar .pf-actions {
+  margin: 0;
+}
+
+/* loading */
+.pf-skeleton .pf-avatar {
+  background: var(--pf-surface-2);
+  box-shadow: none;
+  cursor: default;
+}
+.pf-skel-line {
+  display: block;
+  width: 140px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--pf-surface-2);
+}
+.pf-skel-line.wide {
+  width: 190px;
+  height: 22px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pf-skeleton .pf-avatar,
+  .pf-skel-line {
+    animation: pf-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes pf-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.pf-card,
+.pf-main .ss-card {
+  margin: 0 0 14px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-border);
+}
+.pf-title {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.pf-sub {
+  margin: 0;
+  color: var(--pf-text-2);
+  font-size: 0.86rem;
+}
+.pf-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pf-card form {
+  margin-top: 14px;
+}
+.pf-card > .pf-title + .pf-field {
+  margin-top: 12px;
+}
+
+.pf-verify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: rgba(243, 201, 105, 0.3);
+}
+.pf-verify > div {
+  flex: 1 1 240px;
+}
+.pf-verify > .pf-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* section headings between the groups of cards */
+.pf-group {
+  margin: 22px 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pf-text-3);
+}
+
+/* ---------------------------------------------------------------- fields */
+
+.pf-field {
+  display: block;
+  margin: 0 0 14px;
+}
+.pf-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--pf-text-2);
+}
+.pf-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--pf-text);
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.pf-input:focus {
+  border-color: #7a6ff0;
+  box-shadow: 0 0 0 3px rgba(122, 111, 240, 0.22);
+}
+.pf-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--pf-text-2);
+  background: rgba(255, 255, 255, 0.025);
+  border-style: dashed;
+}
+.pf-readonly span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-readonly svg {
+  flex: none;
+  color: var(--pf-text-3);
+}
+.pf-input-wrap {
+  position: relative;
+}
+.pf-input-wrap .pf-input {
+  padding-right: 52px;
+}
+.pf-eye {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--pf-text-2);
+  font-size: 1.1rem;
+}
+.pf-hint {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--pf-text-3);
+}
+.pf-hint.bad {
+  margin: -4px 0 12px;
+  color: var(--pf-bad);
+}
+
+/* ---------------------------------------------------------------- buttons & status */
+
+.pf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 96px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pf-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.pf-btn.primary {
+  border-color: transparent;
+  background: var(--pf-accent);
+  color: #fff;
+}
+.pf-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.pf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pf-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 0.86rem;
+}
+.pf-status svg {
+  flex: none;
+  margin-top: 2px;
+}
+.pf-status.ok {
+  color: var(--pf-good);
+}
+.pf-status.error {
+  color: var(--pf-bad);
+}
+/* under the hero (photo result) it sits on the page, not in a card */
+.pf-main > .pf-status {
+  margin: -6px 4px 14px;
+}
+
+/* ---------------------------------------------------------------- phones */
+
+@media (max-width: 480px) {
+  .pf-hero {
+    gap: 14px;
+  }
+  .pf-avatar {
+    width: 72px;
+    height: 72px;
+  }
+  .pf-avatar-initials {
+    font-size: 1.6rem;
+  }
+  .pf-name {
+    font-size: 1.3rem;
+  }
+  /* full-width buttons are easier to hit with a thumb */
+  .pf-card .pf-actions .pf-btn {
+    flex: 1;
   }
 }

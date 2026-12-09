@@ -42,10 +42,11 @@ const toJpeg = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'imag
 
 /**
  * @param {File} file the picked or captured photo
+ * @param {{ maxSide?: number }} [options] longest side after shrinking (avatars need far less than receipts)
  * @returns {Promise<Blob>} what to upload
  * @throws {Error} with a message fit to show when the photo can't be used
  */
-export async function prepareReceiptImage(file) {
+export async function prepareReceiptImage(file, { maxSide = MAX_SIDE } = {}) {
     // When this browser can't decode the photo (HEIC outside Safari) or the canvas fails
     // (memory on old phones), the original still works if it's small enough: the server
     // reads HEIC itself.
@@ -64,7 +65,7 @@ export async function prepareReceiptImage(file) {
 
     try {
         if (!decoded.width || !decoded.height) return original();
-        const scale = Math.min(1, MAX_SIDE / Math.max(decoded.width, decoded.height));
+        const scale = Math.min(1, maxSide / Math.max(decoded.width, decoded.height));
         const width = Math.max(1, Math.round(decoded.width * scale));
         const height = Math.max(1, Math.round(decoded.height * scale));
         const canvas = document.createElement('canvas');

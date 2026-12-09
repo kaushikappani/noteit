@@ -160,28 +160,39 @@ router.route("/info").get(protect, asyncHandler(async (req, res) => {
     res.send(response);
 }))
 
+// Name and/or password. Email can't be changed. `conformPassword` is the field's historical
+// spelling (kept for existing clients); `confirmPassword` is accepted too.
+// This used to answer twice when a password was set (the second res.json threw "headers already
+// sent"), and quietly ignored a confirmation that didn't match while still saying "Updated".
 router.route("/info").put(protect, asyncHandler(async (req, res) => {
-    const { email, password, name, conformPassword } = req.body;
-    client.del(`user:${req.user._id}`);
+    const { password, name } = req.body || {};
+    const confirm = req.body && (req.body.conformPassword !== undefined ? req.body.conformPassword : req.body.confirmPassword);
     const user = await User.findById(req.user._id);
-    if (user) {
-        user.name = name || user.name;
-        user.email = user.email;
-        if (password && password === conformPassword) {
-            const salt = await bcrypt.genSalt(11);
-            const hashPassword = await bcrypt.hash(password, salt);
-            user.password = hashPassword;
-            res.json({ message: "Password Updated" });
-        }
-        const updatedUser = await user.save();
-        if (email != user.email) {
-            res.json({ message: "Profile Updated - Email Cant be updated" });
-        }
-        res.json({ message: "Profile Updated" })
-    } else {
+    if (!user) {
         res.status(404);
         throw new Error("User Not Found");
     }
+    if (typeof name === "string" && name.trim()) {
+        user.name = name.trim().replace(/\s+/g, " ").slice(0, 80);
+    }
+    if (password) {
+        if (typeof password !== "string" || password.length < 6) {
+            res.status(400);
+            throw new Error("Password must be at least 6 characters");
+        }
+        if (password !== confirm) {
+            res.status(400);
+            throw new Error("Passwords don't match");
+        }
+        const salt = await bcrypt.genSalt(11);
+        user.password = await bcrypt.hash(password, salt);
+    }
+    await user.save();
+    client.del(`user:${req.user._id}`); // protect caches the user for a day
+    res.json({
+        message: password ? "Password updated" : "Profile updated",
+        user: { name: user.name, email: user.email, pic: user.pic, verified: user.verified },
+    });
 }))
 
 router.route("/confirm/:id").get(asyncHandler(async (req, res) => {
@@ -404,11 +415,10 @@ router.route("/upload/profile/pic").post(protect, upload.single('profilePicture'
         }
     }
     if (user && result) {
-        user.pic = result.url;
+        user.pic = result.secure_url || result.url; // https, or the browser flags mixed content
         await user.save();
     }
-    console.log(result);
-    res.json({ message: "Profile Uploaded" });
+    res.json({ message: "Profile photo updated", pic: user ? user.pic : null });
 
 }))
 
