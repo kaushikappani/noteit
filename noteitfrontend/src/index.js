@@ -4,14 +4,10 @@ import App from './App';
 import reportWebVitals from './reportWebVitals';
 import './bootstrap.min.css'
 import "./index.css";
+import { registerServiceWorker } from './utils/serviceWorker';
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').then(function (registration) {
-    console.log('Service Worker registered with scope:', registration.scope);
-  }).catch(function (error) {
-    console.error('Service Worker registration failed:', error);
-  });
-}
+// Push, offline caching and the offline note-edit queue (public/sw.js).
+registerServiceWorker();
 
 function askPermission() {
   return new Promise(function (resolve, reject) {

@@ -1,3 +1,14 @@
 @import url("https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,600;1,100&display=swap");
 @import url("https://fonts.googleapis.com/css2?family=Work+Sans:wght@100&display=swap");
 
+/* Bottom chrome on phones: the tab bar (components/MobileTabBar) and the offline/sync strip
+   above it (components/OfflineBanner) set these on :root while they show; 0px otherwise. */
+:root {
+  --nit-tabbar-h: 0px;
+  --nit-notice-h: 0px;
+}
+
+/* Every page keeps its last content clear of that chrome. */
+body {
+  padding-bottom: calc(var(--nit-tabbar-h) + var(--nit-notice-h));
+}

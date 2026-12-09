@@ -1,0 +1,176 @@
+/*
+ * Bottom tab bar on phones (< 900px, the breakpoint of Notes v2's compact layout), and what
+ * other screens need to keep clear of it. Design language: see the header of NotesV2.css.
+ *
+ * While the bar shows, MobileTabBar puts `nit-has-tabbar` on <body> and sets --nit-tabbar-h on
+ * :root (60px + the home-indicator inset; 0px otherwise). The offline banner adds its own strip
+ * above the bar as --nit-notice-h (App.css). Page adjustments below key off those, so they only
+ * apply while the bar is really there.
+ *
+ * Stacking: 1035 is above page content and the fixed navbar (1030) but under Bootstrap modals
+ * (1050+), MUI drawers (1200) and MUI modals (1300) — so bottom sheets (Notes v2's .nv2-sheet,
+ * the add-expense .xp-sheet; both live in MUI modals) and drawers still cover the bar.
+ */
+
+.nit-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1035;
+  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: rgba(30, 30, 34, 0.97);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+  transform: translateY(0);
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .nit-tabbar {
+    background: rgba(30, 30, 34, 0.78);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    backdrop-filter: saturate(160%) blur(18px);
+  }
+}
+/* Hidden: slid below the screen, then out of the tab order once the slide is over. */
+.nit-tabbar.is-hidden {
+  transform: translateY(calc(100% + 12px));
+  visibility: hidden;
+  transition: transform 0.2s ease-in, visibility 0s linear 0.2s;
+}
+
+.nit-tabbar-list {
+  display: flex;
+  height: 60px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+.nit-tabbar-list > li {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+.nit-tabbar .nit-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nit-tabbar .nit-tab:hover,
+.nit-tabbar .nit-tab:focus {
+  color: rgba(255, 255, 255, 0.86);
+  text-decoration: none;
+}
+.nit-tabbar .nit-tab:focus-visible {
+  outline: 2px solid #7a6ff0;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+.nit-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 30px;
+  border-radius: 15px;
+  font-size: 1.2rem;
+  transition: background-color 0.2s ease, transform 0.12s ease;
+}
+.nit-tab:active .nit-tab-icon {
+  transform: scale(0.92);
+}
+.nit-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Active: the accent as a tinted pill behind the icon, accent-tinted label. */
+.nit-tabbar .nit-tab.active {
+  color: #b8b0ff;
+  font-weight: 600;
+}
+.nit-tab.active .nit-tab-icon {
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.34) 0%, rgba(118, 75, 162, 0.34) 100%);
+  color: #fff;
+}
+
+@media (min-width: 900px) {
+  .nit-tabbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nit-tabbar,
+  .nit-tabbar.is-hidden,
+  .nit-tab-icon {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- phones: other screens */
+
+@media (max-width: 899.98px) {
+  /* Header: portfolio, expenses and the notes grid are tabs now (refresh and the avatar menu stay).
+     nit-tabbar-route: the bar belongs on this screen, even while it's hidden for the keyboard. */
+  body.nit-tabbar-route .navbar .nit-tabbar-dup {
+    display: none;
+  }
+
+  /* Notes v2: the new-note FAB and its toasts sit above the bar (FAB: 56px tall). The list's own
+     bottom room only needs to cover the FAB now; the body pads for the bar (index.css). */
+  body.nit-has-tabbar .nv2-fab {
+    bottom: calc(16px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+  }
+  body.nit-has-tabbar .nv2-toast-wrap.above-fab {
+    bottom: calc(84px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+  }
+  body.nit-has-tabbar .notesv2-compact.notesv2-compact--list {
+    padding-bottom: 84px;
+  }
+
+  /* Any other bottom snackbar (MUI's own offset is 8px on phones). */
+  body.nit-has-tabbar .MuiSnackbar-anchorOriginBottomLeft,
+  body.nit-has-tabbar .MuiSnackbar-anchorOriginBottomCenter,
+  body.nit-has-tabbar .MuiSnackbar-anchorOriginBottomRight {
+    bottom: calc(12px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+  }
+
+  /* Expenses: the add (60px) and analysis buttons stack bottom-right, the toasts above them. */
+  body.nit-has-tabbar .analysis-trigger-btn {
+    bottom: calc(86px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+  }
+  body.nit-has-tabbar .xp-page .xp-toast-wrap {
+    bottom: calc(158px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+  }
+  /* Floating buttons placed with inline styles (expenses' add, portfolio's add-stock): only
+     !important outranks an inline style. */
+  body.nit-has-tabbar .xp-page button[aria-label="Add expense"],
+  body.nit-has-tabbar button.btn[style*="position: fixed"][style*="bottom: 20px"] {
+    bottom: calc(16px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px)) !important;
+  }
+
+  /* The Ask AI tab replaces the floating chat button on phones. */
+  body.nit-has-tabbar .nit-chat-launcher {
+    display: none !important;
+  }
+}

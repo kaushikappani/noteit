@@ -2,17 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="./noteIcon.jpg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#000000" />
+    <!-- Root-relative (%PUBLIC_URL%): a relative href breaks on nested routes such as /stock/portfolio. -->
+    <link rel="icon" href="%PUBLIC_URL%/noteIcon.jpg" />
+    <!-- viewport-fit=cover: lets env(safe-area-inset-*) report the home indicator / notch, which
+         the bottom tab bar and sheets pad for. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Same as the navbar (bg-dark) and the manifest's theme_color, so the status bar blends in. -->
+    <meta name="theme-color" content="#303030" />
     <meta
       name="description"
-      content="Web site created using create-react-app"
+      content="NoteIt: notes, reminders, expenses and your portfolio in one place."
     />
     <meta name="google-adsense-account" content="ca-pub-8653325821392696">
-    <link rel = "manifest" href = "manifest.json" />
-    
-    <link rel="apple-touch-icon" href="./noteIcon.jpg" />
+    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="NoteIt" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+
+    <link rel="apple-touch-icon" href="%PUBLIC_URL%/noteIcon.jpg" />
     <title>NoteIt</title>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8653325821392696"

@@ -80,3 +80,123 @@ html{
 .icon-spacing {
   margin-right: 5px;
 }
+
+/* ---------- offline / sync / update notice (components/OfflineBanner.js) ----------
+   Phones: a full-width strip docked on top of the tab bar (on the bottom edge when the bar is
+   hidden); its measured height is --nit-notice-h. Wider screens: a pill at the bottom centre.
+   Colours follow the Notes v2 design language (NotesV2.css header). */
+
+.nit-notice {
+  position: fixed;
+  z-index: 1034; /* just under the tab bar (1035): the bar slides over it when hiding; modals cover both */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(42, 42, 48, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 0.82rem;
+  line-height: 1.3;
+  animation: nit-notice-in 0.2s ease-out;
+}
+@keyframes nit-notice-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.nit-notice-icon {
+  flex: none;
+  font-size: 1rem;
+  color: rgba(255, 255, 255, 0.64);
+}
+.nit-notice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nit-notice--offline .nit-notice-icon {
+  color: #f2b56b;
+}
+.nit-notice--syncing .nit-notice-icon,
+.nit-notice--update .nit-notice-icon {
+  color: #b8b0ff;
+}
+.nit-notice--synced .nit-notice-icon {
+  color: #6fd472;
+}
+.nit-notice--error {
+  background: rgba(74, 38, 40, 0.97);
+  border-color: rgba(240, 122, 122, 0.45);
+}
+.nit-notice--error .nit-notice-icon {
+  color: #f48c8c;
+}
+.nit-notice-btn,
+.nit-notice-x {
+  flex: none;
+  min-height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nit-notice-btn {
+  padding: 0 10px;
+  color: #b8b0ff;
+  font-weight: 700;
+}
+.nit-notice-x {
+  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.8rem;
+}
+.nit-notice-btn:hover,
+.nit-notice-x:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.nit-notice-btn:focus-visible,
+.nit-notice-x:focus-visible {
+  outline: 2px solid #7a6ff0;
+  outline-offset: 1px;
+}
+
+@media (max-width: 899.98px) {
+  .nit-notice {
+    left: 0;
+    right: 0;
+    bottom: var(--nit-tabbar-h);
+    min-height: 32px;
+    padding: 5px calc(6px + env(safe-area-inset-right, 0px)) 5px calc(14px + env(safe-area-inset-left, 0px));
+    border-width: 1px 0 0;
+    transition: bottom 0.2s ease;
+  }
+  /* No tab bar (signed out, a note open, typing): the strip keeps clear of the home indicator. */
+  body:not(.nit-has-tabbar) .nit-notice {
+    padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 900px) {
+  .nit-notice {
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(560px, calc(100vw - 48px));
+    min-height: 40px;
+    padding: 4px 8px 4px 16px;
+    border-radius: 999px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nit-notice {
+    animation: none;
+    transition: none;
+  }
+}

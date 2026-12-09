@@ -20,6 +20,11 @@ import ScreenerDashboard from './marketdesk/pages/ScreenerDashboard';
 import CompanySnapshot from './marketdesk/pages/CompanySnapshot';
 import EditionView from './marketdesk/pages/EditionView';
 import MarketDeskSettings from './marketdesk/pages/MarketDeskSettings';
+import MobileTabBar from './components/MobileTabBar';
+import OfflineBanner from './components/OfflineBanner';
+
+// No state here: the inline `component={() => …}` routes below would remount their page on
+// every re-render of App. The tab bar and the banner keep their own state.
 function App() {
   return (
     <BrowserRouter>
@@ -50,6 +55,10 @@ function App() {
         <Route path="/marketdesk/company/:symbol" component={CompanySnapshot} exact />
         <Route path="/marketdesk/edition/:date/:slot" component={EditionView} exact />
       </main>
+
+      {/* App chrome on every route; each decides for itself when to show. */}
+      <MobileTabBar />
+      <OfflineBanner />
     </BrowserRouter>
   );
 }

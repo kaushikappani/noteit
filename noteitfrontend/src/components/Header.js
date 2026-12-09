@@ -7,13 +7,24 @@ import Icon from "./noteIcon.jpg";
 import axios from "axios";
 import { Button, Avatar } from '@mui/material';
 import { isAdmin } from "../marketdesk/AdminGate";
+import { getSyncState } from "../utils/serviceWorker";
 
 const Header = (props) => {
     const history = useHistory();
 
     const handleLogout = async () => {
+        // Edits made offline stay queued on this device and are sent at the next sign-in here.
+        const { pending } = getSyncState();
+        if (pending > 0) {
+            const what = pending === 1 ? "A note edit made offline hasn't" : `${pending} note edits made offline haven't`;
+            if (!window.confirm(`${what} synced yet. It will be sent the next time you sign in on this device. Log out anyway?`)) return;
+        }
         localStorage.removeItem("userInfo");
-        await axios.get("/api/users/logout", { withCredentials: true });
+        try {
+            await axios.get("/api/users/logout", { withCredentials: true });
+        } catch (e) {
+            // Offline: still leave; the server-side session is ended at the next logout or expiry.
+        }
         history.push("/");
     };
 
@@ -32,12 +43,13 @@ const Header = (props) => {
                             <Nav className="mr-auto">
                                 {props.loading && <Nav.Link className="icon-spacing"><Spinner animation="border" size="sm" /></Nav.Link>}
                                 {!props.loading && <Nav.Link onClick={props.fetchNotes} className="icon-spacing"><CloudCheck size={23} /></Nav.Link>}
+                                {/* nit-tabbar-dup: hidden on phones, where the bottom tab bar has these (MobileTabBar.css). */}
                                 {props.page === "notes" ?
                                     <Nav.Link as={Link} to="/archived" className="icon-spacing"><Archive size={23} /></Nav.Link> :
-                                    <Nav.Link as={Link} to="/notesv2" className="icon-spacing"><Grid size={23} /></Nav.Link>
+                                    <Nav.Link as={Link} to="/notesv2" className="icon-spacing nit-tabbar-dup"><Grid size={23} /></Nav.Link>
                                 }
-                                <Nav.Link as={Link} to="/stock/portfolio" className="icon-spacing"><PiggyBank size={23} /></Nav.Link>
-                                <Nav.Link as={Link} to="/expensetracker" className="icon-spacing"><CurrencyRupee size={23} /></Nav.Link>
+                                <Nav.Link as={Link} to="/stock/portfolio" className="icon-spacing nit-tabbar-dup"><PiggyBank size={23} /></Nav.Link>
+                                <Nav.Link as={Link} to="/expensetracker" className="icon-spacing nit-tabbar-dup"><CurrencyRupee size={23} /></Nav.Link>
 
                                 <NavDropdown
                                     title={
