@@ -47,8 +47,9 @@ const cleanResult = (data) => {
 const canReadClipboard = () => typeof navigator !== 'undefined' && !!(navigator.clipboard && navigator.clipboard.readText);
 
 const MessageImport = ({ initialText = '', onParsed, onRemove, disabled }) => {
-    const [open, setOpen] = useState(!!initialText);
-    const [text, setText] = useState(initialText);
+    const shared = typeof initialText === 'string' ? initialText : '';
+    const [open, setOpen] = useState(!!shared);
+    const [text, setText] = useState(shared);
     const [phase, setPhase] = useState('idle'); // idle | reading | done | error
     const [error, setError] = useState(null);
     const [result, setResult] = useState(null);
@@ -83,7 +84,7 @@ const MessageImport = ({ initialText = '', onParsed, onRemove, disabled }) => {
 
     // Shared-in text is read straight away.
     useEffect(() => {
-        if (initialText) read(initialText);
+        if (shared) read(shared);
         return () => {
             runRef.current += 1;
         };
@@ -91,8 +92,8 @@ const MessageImport = ({ initialText = '', onParsed, onRemove, disabled }) => {
     }, []);
 
     useEffect(() => {
-        if (open && phase === 'idle' && !initialText && areaRef.current) areaRef.current.focus();
-    }, [open, phase, initialText]);
+        if (open && phase === 'idle' && !shared && areaRef.current) areaRef.current.focus();
+    }, [open, phase, shared]);
 
     const paste = async () => {
         try {

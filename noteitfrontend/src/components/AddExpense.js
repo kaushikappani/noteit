@@ -120,7 +120,9 @@ const AddExpense = ({ fetchExpenses, children, request = null }) => {
         setScanKey((k) => k + 1); // remounts ReceiptScan / MessageImport back to their buttons
     };
 
-    const handleOpen = (text = '') => {
+    /** Open the sheet; `shared` is the text of a message handed in from outside (else nothing). */
+    const handleOpen = (shared) => {
+        const text = typeof shared === 'string' ? shared : ''; // a click event is not a message
         setForm((f) => ({ ...emptyForm(), category: f.category || readLastCategory() }));
         setTouched(false);
         setError(null);
@@ -253,7 +255,7 @@ const AddExpense = ({ fetchExpenses, children, request = null }) => {
         <div>
             <Notification alert={alert} setAlert={setAlert} />
 
-            <div onClick={handleOpen}>{children}</div>
+            <div onClick={() => handleOpen()}>{children}</div>
 
             <Modal open={open} onClose={handleClose} disableAutoFocus aria-labelledby="xp-add-title">
                 <div className="xp-sheet" style={keyboardVars} role="dialog" aria-modal="true" aria-labelledby="xp-add-title" tabIndex={-1}>
