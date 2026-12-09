@@ -30,6 +30,7 @@ import HistorySheet from "./notesv2/HistorySheet";
 import LabelEditor from "./notesv2/LabelEditor";
 import checklistPlugin, { checklistEditorOptions } from "./notesv2/checklistPlugin";
 import MobileFormatBar from "./notesv2/MobileFormatBar";
+import ErrorBoundary from "./ErrorBoundary";
 import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor, noteLabels } from "./notesv2/noteUtils";
 import { isPlace, reminderWhen } from "./notesv2/reminderUtils";
 import { GeoAltFill } from "react-bootstrap-icons";
@@ -519,8 +520,13 @@ const NotesV2Detailed = ({
 
             </div>
 
-            {/* Phones: the formatting bar docks at the bottom, above the keyboard. */}
-            {compact && !readOnly && loadState === "ready" && editorInst && <MobileFormatBar editor={editorInst} disabled={aiLoading} />}
+            {/* Phones: the formatting bar docks at the bottom, above the keyboard. A browser it can't
+                run in loses the bar, never the note. */}
+            {compact && !readOnly && loadState === "ready" && editorInst && (
+                <ErrorBoundary fallback={null}>
+                    <MobileFormatBar editor={editorInst} disabled={aiLoading} />
+                </ErrorBoundary>
+            )}
 
             <Menu
                 anchorEl={menuEl}

@@ -25,13 +25,14 @@ import MobileTabBar from './components/MobileTabBar';
 import OfflineBanner from './components/OfflineBanner';
 import AppLock from './components/AppLock';
 import LocationReminders from './components/LocationReminders';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // No state here: the inline `component={() => …}` routes below would remount their page on
 // every re-render of App. The tab bar and the banner keep their own state.
 function App() {
   return (
     <BrowserRouter>
-
+      <ErrorBoundary>
       <main>
 
         <Route path="/" component={Landing} exact />
@@ -67,6 +68,7 @@ function App() {
       <LocationReminders />
       {/* Opt-in fingerprint/face lock over all of the above (utils/appLock.js). */}
       <AppLock />
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

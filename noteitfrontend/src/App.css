@@ -220,3 +220,61 @@ html{
   font-weight: 700;
   cursor: pointer;
 }
+
+/* The crash screen (components/ErrorBoundary.js): what shows instead of an empty page. */
+.nit-crash {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  color: rgba(255, 255, 255, 0.94);
+}
+.nit-crash-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 22px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.nit-crash-card h1 {
+  margin: 0 0 8px;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.nit-crash-card p {
+  margin: 0 0 12px;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.92rem;
+}
+.nit-crash-detail {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  color: #f48c8c;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nit-crash-actions {
+  display: flex;
+  gap: 10px;
+}
+.nit-crash-btn {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nit-crash-btn.primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+}

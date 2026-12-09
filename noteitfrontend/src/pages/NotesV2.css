@@ -2477,26 +2477,36 @@
 .notesv2-compact .nv2-doc {
   padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
+/* Anchored to the bottom edge of what is visible: the component sets `top` to the visual
+   viewport's bottom (above the keyboard when it is up) and the bar hangs up from there. Plain
+   opaque paint on purpose: blur and mask effects on a fixed bar render badly on iOS. */
 .nv2-fmt-bar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: var(--nv2-kb, 0px);
+  top: 100vh;
+  transform: translateY(-100%);
   z-index: 1040; /* over the page and the (hidden) tab bar, under MUI menus and sheets */
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
-  background: rgba(30, 30, 34, 0.97);
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+  background: #1f1f23;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+  transition: none;
 }
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .nv2-fmt-bar {
-    background: rgba(30, 30, 34, 0.82);
-    -webkit-backdrop-filter: saturate(160%) blur(18px);
-    backdrop-filter: saturate(160%) blur(18px);
-  }
+/* a soft edge before the keyboard button hints that the row scrolls */
+.nv2-fmt-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(54px + env(safe-area-inset-right, 0px));
+  width: 28px;
+  background: linear-gradient(to right, rgba(31, 31, 35, 0), #1f1f23);
+  pointer-events: none;
+  z-index: 1;
 }
 .nv2-fmt-scroll {
   flex: 1;
@@ -2508,12 +2518,14 @@
   padding: 0 2px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  /* a soft edge hints that the row scrolls */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  overscroll-behavior-x: contain;
 }
 .nv2-fmt-scroll::-webkit-scrollbar {
   display: none;
+}
+.nv2-fmt-end {
+  flex: none;
+  width: 28px;
 }
 .nv2-fmt-btn {
   flex: none;
@@ -2568,8 +2580,11 @@
   background: rgba(255, 255, 255, 0.12);
 }
 .nv2-fmt-kb {
+  position: relative;
+  z-index: 2;
   margin-left: 2px;
   border-radius: 10px;
+  background: #1f1f23;
   color: rgba(255, 255, 255, 0.7);
 }
 .nv2-menu .nv2-fmt-item.nv2-fmt-h1 {
