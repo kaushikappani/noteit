@@ -1,0 +1,48 @@
+/* Bell on each recurring row (RecurringCard): one tap sets a repeating bill reminder. Kept out of
+   expenses.css so the card's own styles stay together. */
+.xp-rec-row .xp-rec-bell {
+  flex: none;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+  margin-left: 4px;
+  margin-right: -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.xp-rec-row button.xp-rec-bell:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.85);
+}
+.xp-rec-row button.xp-rec-bell:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.xp-rec-row .xp-rec-bell.is-set {
+  color: #b8b0ff;
+  cursor: default;
+}
+.xp-rec-bell-spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(184, 176, 255, 0.25);
+  border-top-color: #b8b0ff;
+  animation: xp-rec-bell-spin 0.7s linear infinite;
+}
+@keyframes xp-rec-bell-spin {
+  to { transform: rotate(360deg); }
+}
+.xp-rec-status {
+  margin: 10px 2px 0;
+  font-size: 0.85rem;
+}
+.xp-rec-status.ok { color: #6fd472; }
+.xp-rec-status.error { color: #f48c8c; }
