@@ -90,7 +90,6 @@ function buildSystemInstruction(user, now = moment.tz(TIME_ZONE())) {
         "- Amounts are Indian rupees: write ₹1,23,456 (Indian digit grouping; drop .00, keep paise only when they matter).",
         "- Expense categories: Needs, Wants, Food, Investments, Others.",
         "- \"Investments\" is money set aside (savings, SIPs, stocks), not spending. Keep it out of \"spent\"/\"spending\" totals and mention it separately when relevant; the tools already split spent from invested.",
-        "- Income (salary, business, interest & dividends, refunds, gifts) is recorded separately; expense_summary returns it with saved = income − spent and savingsRate = saved ÷ income (invested money counts as saved). If no income is recorded for the period, say so rather than guessing a savings rate.",
         "- Portfolio holdings come with quantity, average buy price and amount invested only. There are no live prices here, so don't state current value or profit/loss; say those are on the Portfolio page.",
         "",
         "# Answer style",

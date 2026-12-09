@@ -1,20 +1,16 @@
 import React, { useState } from 'react';
 import { CheckLg, XLg } from 'react-bootstrap-icons';
 import { Card, CategoryDot } from './ui';
-import {
-    categoryOf, draftDate, draftTitle, formatDraftAmount, formatShortDate, INCOME_CATEGORIES, isIncomeDraft, KNOWN_CATEGORIES,
-} from './expenseUtils';
+import { categoryOf, draftDate, draftTitle, formatDraftAmount, formatShortDate, KNOWN_CATEGORIES } from './expenseUtils';
 import DraftSheet from './DraftSheet';
 
 const PAGE = 5;
 
-// One tap can accept a draft only when it already has what an expense (or income) needs.
-// Income drafts are always marked for review, but a confident one can still be accepted in one tap.
-const readyToAccept = (d) => Number(d.cost) > 0 && (isIncomeDraft(d) ? INCOME_CATEGORIES : KNOWN_CATEGORIES).includes(d.category);
+// One tap can accept a draft only when it already has what an expense needs.
+const readyToAccept = (d) => Number(d.cost) > 0 && KNOWN_CATEGORIES.includes(d.category);
 
 /**
- * Expenses (debit alerts) and income (credit alerts) drafted from Gmail, waiting for a yes/no.
- * Accept saves it as a real expense or income;
+ * Expenses drafted from Gmail alerts, waiting for a yes/no. Accept saves it as a real expense;
  * Decline removes it (the page holds the actual request back while its Undo toast is up).
  * Tapping a row opens the sheet to edit before accepting.
  */
@@ -43,10 +39,9 @@ const PendingDrafts = ({ drafts, acceptingId, onAccept, onDecline }) => {
                 {shown.map((d) => {
                     const title = draftTitle(d);
                     const date = draftDate(d);
-                    const income = isIncomeDraft(d);
-                    const amount = `${income ? '+' : ''}${formatDraftAmount(d)}`;
+                    const amount = formatDraftAmount(d);
                     const busy = acceptingId === d._id;
-                    const meta = [income && 'Income', d.bankName, date && formatShortDate(date), d.senderDomain].filter(Boolean).join(' · ');
+                    const meta = [d.bankName, date && formatShortDate(date), d.senderDomain].filter(Boolean).join(' · ');
                     return (
                         <li key={d._id} className={`xp-draft-row ${busy ? 'busy' : ''}`} aria-busy={busy}>
                             <button
@@ -60,7 +55,7 @@ const PendingDrafts = ({ drafts, acceptingId, onAccept, onDecline }) => {
                                     <span className="xp-draft-title">{title}</span>
                                     {meta && <span className="xp-draft-meta">{meta}</span>}
                                 </span>
-                                <span className={`xp-draft-amt ${income ? 'xp-income-text' : ''}`}>
+                                <span className="xp-draft-amt">
                                     {amount}
                                     {d.needsReview && <span className="xp-draft-check">Check</span>}
                                 </span>

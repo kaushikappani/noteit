@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'react-bootstrap-icons';
 import { formatCompactINR, formatINR, MONTHS_LONG, MONTHS_SHORT, monthStatus } from './expenseUtils';
 
-// Year pager: one year at a time, with its spent / invested (and income, when recorded) totals.
-export const YearPager = ({ year, minYear, maxYear, spent, invested, income = 0, onChange, onToday, isToday, loading }) => (
+// Year pager: one year at a time, with its spent / invested totals.
+export const YearPager = ({ year, minYear, maxYear, spent, invested, onChange, onToday, isToday, loading }) => (
     <div className="xp-yearbar">
         <button
             type="button"
@@ -22,7 +22,6 @@ export const YearPager = ({ year, minYear, maxYear, spent, invested, income = 0,
             <div className="xp-yearbar-totals">
                 <span>{formatINR(spent)} spent</span>
                 {invested > 0 && <span className="xp-muted"> · {formatINR(invested)} invested</span>}
-                {income > 0 && <span className="xp-muted"> · <span className="xp-income-text">+{formatINR(income)}</span> in</span>}
             </div>
         </div>
         <button

@@ -14,7 +14,7 @@
 const mongoose = require("mongoose");
 const moment = require("moment-timezone");
 const cheerio = require("cheerio");
-const { Note, NoteAccess, Expenses, Income, Remainder, Portfolio, EXPENSE_CATEGORIES } = require("../../config/models");
+const { Note, NoteAccess, Expenses, Remainder, Portfolio, EXPENSE_CATEGORIES } = require("../../config/models");
 
 const TIME_ZONE = () => process.env.TIME_ZONE || "Asia/Kolkata";
 
@@ -164,9 +164,8 @@ const DECLARATIONS = [
     },
     {
         name: "expense_summary",
-        description: "Totals of the user's expenses for a date range: spent vs invested, totals by category, by month, and the largest transactions, "
-            + "plus income received, amount saved and savings rate (by month too). "
-            + "Use for questions like \"how much did I spend on food this month\" or \"what's my savings rate this year\".",
+        description: "Totals of the user's expenses for a date range: spent vs invested, totals by category, by month, and the largest transactions. "
+            + "Use for questions like \"how much did I spend on food this month\".",
         parameters: {
             type: "OBJECT",
             properties: {
@@ -342,31 +341,19 @@ async function expenseSummary(user, args) {
     const category = categoryFilter(args.category);
     const inTz = (op) => ({ [op]: { date: "$date", timezone: tz } });
 
-    const [[facets], [incomeFacets]] = await Promise.all([
-        Expenses.aggregate([
-            ...expenseMatch(user, range, category),
-            {
-                $facet: {
-                    byCategory: [{ $group: { _id: "$cat", total: { $sum: "$cost" }, count: { $sum: 1 } } }, { $sort: { total: -1 } }],
-                    byMonth: [{ $group: { _id: { y: inTz("$year"), m: inTz("$month"), cat: "$cat" }, total: { $sum: "$cost" } } }],
-                    largest: [
-                        { $sort: { cost: -1 } },
-                        { $limit: 5 },
-                        { $project: { _id: 0, cost: 1, description: 1, cat: 1, date: 1 } },
-                    ],
-                },
+    const [facets] = await Expenses.aggregate([
+        ...expenseMatch(user, range, category),
+        {
+            $facet: {
+                byCategory: [{ $group: { _id: "$cat", total: { $sum: "$cost" }, count: { $sum: 1 } } }, { $sort: { total: -1 } }],
+                byMonth: [{ $group: { _id: { y: inTz("$year"), m: inTz("$month"), cat: "$cat" }, total: { $sum: "$cost" } } }],
+                largest: [
+                    { $sort: { cost: -1 } },
+                    { $limit: 5 },
+                    { $project: { _id: 0, cost: 1, description: 1, cat: 1, date: 1 } },
+                ],
             },
-        ]),
-        // Income over the same range (a savings rate needs it). Not filtered by expense category.
-        Income.aggregate([
-            { $match: { user: toObjectId(user._id), isActive: true, date: { $gte: range.start, $lt: range.end } } },
-            {
-                $facet: {
-                    byCategory: [{ $group: { _id: { $ifNull: ["$category", "Other"] }, total: { $sum: "$amount" }, count: { $sum: 1 } } }, { $sort: { total: -1 } }],
-                    byMonth: [{ $group: { _id: { y: inTz("$year"), m: inTz("$month") }, total: { $sum: "$amount" } } }],
-                },
-            },
-        ]),
+        },
     ]);
 
     const totals = { spent: 0, invested: 0, total: 0, count: 0 };
@@ -386,41 +373,10 @@ async function expenseSummary(user, args) {
         else months[key].spent += total;
         months[key].byCategory[_id.cat] = round2((months[key].byCategory[_id.cat] || 0) + total);
     });
-    const income = { total: 0, count: 0 };
-    const incomeByCategory = ((incomeFacets && incomeFacets.byCategory) || []).map((r) => {
-        income.total += r.total;
-        income.count += r.count;
-        return { category: r._id, amount: round2(r.total), count: r.count };
-    });
-    ((incomeFacets && incomeFacets.byMonth) || []).forEach(({ _id, total }) => {
-        const key = `${_id.y}-${String(_id.m).padStart(2, "0")}`;
-        if (!months[key]) months[key] = { month: key, spent: 0, invested: 0, byCategory: {} };
-        months[key].income = (months[key].income || 0) + total;
-    });
-    // Savings rate = share of income not spent; Investments are not spending, so they count as saved.
-    const savingsRate = (inc, spent) => (inc > 0 ? Math.round(((inc - spent) / inc) * 1000) / 10 : null);
-
     const byMonth = Object.values(months)
         .sort((a, b) => a.month.localeCompare(b.month))
         .slice(-24)
-        .map((m) => ({
-            ...m,
-            spent: round2(m.spent),
-            invested: round2(m.invested),
-            income: m.income ? round2(m.income) : undefined,
-            savingsRatePct: !category && m.income ? savingsRate(m.income, m.spent) : undefined,
-        }));
-
-    // With a category filter, "spent" is that category only, so a savings rate would be wrong.
-    const incomeSummary = income.count
-        ? {
-            total: round2(income.total),
-            entries: income.count,
-            byCategory: incomeByCategory,
-            saved: category ? undefined : round2(income.total - totals.spent),
-            savingsRatePct: category ? undefined : savingsRate(income.total, totals.spent),
-        }
-        : { total: 0, entries: 0, note: "No income recorded for this period, so there is no savings rate." };
+        .map((m) => ({ ...m, spent: round2(m.spent), invested: round2(m.invested) }));
 
     return {
         response: {
@@ -429,7 +385,6 @@ async function expenseSummary(user, args) {
             category: category ? category.name : null,
             currency: "INR",
             totals: { spent: round2(totals.spent), invested: round2(totals.invested), total: round2(totals.total), transactions: totals.count },
-            income: incomeSummary,
             byCategory,
             // One month is already the totals; repeating it only costs tokens.
             byMonth: byMonth.length > 1 ? byMonth : undefined,
@@ -439,9 +394,9 @@ async function expenseSummary(user, args) {
                 category: e.cat,
                 amount: round2(e.cost),
             })),
-            note: "spent excludes the Investments category (money set aside, not spending). savingsRatePct = (income − spent) ÷ income, so invested money counts as saved.",
+            note: "spent excludes the Investments category (money set aside, not spending).",
         },
-        sources: totals.count || income.count ? [expenseSource(range, category)] : [],
+        sources: totals.count ? [expenseSource(range, category)] : [],
     };
 }
 

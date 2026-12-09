@@ -184,41 +184,11 @@ expensesModel.index(
 
 const Expenses = mongoose.model("Expenses", expensesModel);
 
-const EXPENSE_CATEGORIES = ["Needs", "Wants", "Food", "Investments", "Others"];
-
-// ─── Income ────────────────────────────────────────────────────────────────
-// Money coming in, kept apart from Expenses: every expense aggregation, budget,
-// recurring check, export and the MCP get_expenses tool treat Expenses as outflows.
-// Savings rate = (income − spending) / income, where spending leaves out Investments
-// (money set aside, so it is part of what was saved).
-const INCOME_CATEGORIES = ["Salary", "Business", "Interest & dividends", "Refund", "Gift", "Other"];
-
-const incomeModel = mongoose.Schema({
-  user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  amount: { type: Number, required: true },
-  category: { type: String, enum: INCOME_CATEGORIES, default: "Other" },
-  description: { type: String, default: "" },
-  date: { type: Date, required: true },
-  isActive: { type: Boolean, default: true },
-  source: { type: String, enum: ["manual", "gmail", "telegram"], default: "manual" },
-  // As on Expenses: the Gmail message id of an accepted draft, so one email can't be counted twice.
-  // No default, or every manual entry would collide on the unique index below.
-  sourceRef: { type: String, select: false },
-}, { timestamps: true, collection: "incomes" });
-
-incomeModel.index({ user: 1, date: -1 });
-incomeModel.index(
-  { user: 1, sourceRef: 1 },
-  { unique: true, partialFilterExpression: { sourceRef: { $type: "string" } } }
-);
-
-const Income = mongoose.model("Income", incomeModel);
-
 // ─── Gmail → expense drafts ────────────────────────────────────────────────
 // Kept in their own collections, never on User: /api/users/info returns the
 // user document to the browser and `protect` caches it in Redis.
 
-const DRAFT_KINDS = ["expense", "income"];
+const EXPENSE_CATEGORIES = ["Needs", "Wants", "Food", "Investments", "Others"];
 
 const encryptedSecret = new mongoose.Schema({
   kv: { type: Number, required: true },
@@ -249,13 +219,9 @@ const expenseDraftModel = mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   sourceRef: { type: String, required: true, select: false },
   generation: { type: String, required: true, select: false },
-  // "income" drafts come from credit alerts (salary, interest, refunds) and are accepted into Income.
-  // Drafts saved before this field existed have none and are expenses.
-  kind: { type: String, enum: DRAFT_KINDS, default: "expense" },
   cost: { type: Number, required: true },
   currency: { type: String, default: "INR" },
-  // Which list a category comes from depends on kind (checked in the pre-validate hook below).
-  category: { type: String, enum: [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES], required: true },
+  category: { type: String, enum: EXPENSE_CATEGORIES, required: true },
   description: { type: String, default: "" },
   merchant: { type: String, default: "" },
   date: { type: Date, required: true },
@@ -273,14 +239,6 @@ const expenseDraftModel = mongoose.Schema({
   // Unreviewed financial data doesn't pile up: drafts vanish after 30 days.
   expiresAt: { type: Date, required: true },
 }, { timestamps: true, collection: "expense_drafts" });
-
-expenseDraftModel.pre("validate", function checkCategoryForKind(next) {
-  const allowed = this.kind === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  if (this.category && !allowed.includes(this.category)) {
-    this.invalidate("category", `category must be one of ${allowed.join(", ")} for an ${this.kind || "expense"} draft`, this.category);
-  }
-  next();
-});
 
 expenseDraftModel.index({ user: 1, sourceRef: 1 }, { unique: true });
 expenseDraftModel.index({ user: 1, date: -1 });
@@ -437,5 +395,5 @@ const TradeBook = mongoose.model("TradeBook", tradeBookModel);
 module.exports = {
   User, Note, NoteHistory, NoteAccess, Expenses, Remainder, Portfolio, TradeBook,
   GmailConnection, ExpenseDraft, GmailSeenMessage, ExpenseCorrection, EXPENSE_CATEGORIES,
-  ExpenseBudget, TelegramLink, REMINDER_REPEATS, Income, INCOME_CATEGORIES,
+  ExpenseBudget, TelegramLink, REMINDER_REPEATS,
 }

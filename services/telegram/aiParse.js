@@ -1,6 +1,6 @@
 /**
  * Gemini fallback for Telegram messages the fast path (parse.js) didn't
- * recognise: classify as expense | income | reminder | note | unknown and pull out the
+ * recognise: classify as expense | reminder | note | unknown and pull out the
  * fields.
  *
  *   aiParse(text, { now, tz }) → Promise<the shapes parseQuick returns | { kind: "unknown" }>
@@ -11,8 +11,8 @@
  */
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const moment = require("moment-timezone");
-const { EXPENSE_CATEGORIES, INCOME_CATEGORIES, REMINDER_REPEATS } = require("../../config/models");
-const { guessCategory, guessIncomeCategory, noteFromText } = require("./parse");
+const { EXPENSE_CATEGORIES, REMINDER_REPEATS } = require("../../config/models");
+const { guessCategory, noteFromText } = require("./parse");
 
 const MODEL = "gemini-2.5-flash";
 const TIMEOUT_MS = 15000;
@@ -22,11 +22,10 @@ const UNKNOWN = Object.freeze({ kind: "unknown" });
 const RESPONSE_SCHEMA = {
     type: "OBJECT",
     properties: {
-        kind: { type: "STRING", enum: ["expense", "income", "reminder", "note", "unknown"] },
+        kind: { type: "STRING", enum: ["expense", "reminder", "note", "unknown"] },
         amount: { type: "NUMBER", nullable: true },
         description: { type: "STRING", nullable: true },
         category: { type: "STRING", enum: EXPENSE_CATEGORIES, nullable: true },
-        incomeCategory: { type: "STRING", enum: INCOME_CATEGORIES, nullable: true },
         expenseDate: { type: "STRING", nullable: true },
         remindAt: { type: "STRING", nullable: true },
         repeat: { type: "STRING", enum: REMINDER_REPEATS, nullable: true },
@@ -66,9 +65,6 @@ function buildPrompt(text, nowM) {
         `  category, one of ${EXPENSE_CATEGORIES.join(", ")}: Needs = rent, bills, transport, fuel, medical, insurance, fees;`,
         "  Wants = shopping, entertainment, subscriptions, travel, gifts; Food = eating out, food delivery, groceries, snacks;",
         "  Investments = SIP, mutual funds, stocks, FD, gold; Others = anything else.",
-        "- income: money the user received: salary, a client paying, interest, dividends, a refund or cashback, a gift.",
-        "  amount and description as for an expense; expenseDate: YYYY-MM-DD of the day it came in (today if not said).",
-        `  incomeCategory, one of ${INCOME_CATEGORIES.join(", ")}. Money the user paid to someone (\"paid maid salary\") is an expense.`,
         "- reminder: the user wants to be reminded of something at a time. description: what to do, without the time words.",
         "  remindAt: local date-time YYYY-MM-DDTHH:mm, in the future; a day with no time means 09:00; null when no day or time is given.",
         `  repeat: one of ${REMINDER_REPEATS.join(", ")} (none unless it recurs).`,
@@ -101,17 +97,6 @@ function fromModel(out, text, nowM) {
         // A future or implausibly old day is more likely a misreading than what was meant.
         if (!day || !day.isValid() || day.isAfter(today) || day.isBefore(today.clone().subtract(1, "year"))) day = today;
         return { kind: "expense", cost, description, category, date: day.format("YYYY-MM-DD") };
-    }
-
-    if (out.kind === "income") {
-        const amount = Math.round(Number(out.amount) * 100) / 100;
-        const description = capitalize(cleanString(out.description, 200));
-        if (!(amount > 0 && amount <= 1e9)) return UNKNOWN;
-        const category = INCOME_CATEGORIES.includes(out.incomeCategory) ? out.incomeCategory : guessIncomeCategory(description);
-        const today = nowM.clone().startOf("day");
-        let day = typeof out.expenseDate === "string" ? moment.tz(out.expenseDate, "YYYY-MM-DD", true, tz) : null;
-        if (!day || !day.isValid() || day.isAfter(today) || day.isBefore(today.clone().subtract(1, "year"))) day = today;
-        return { kind: "income", amount, description: description || category, category, date: day.format("YYYY-MM-DD") };
     }
 
     if (out.kind === "reminder") {

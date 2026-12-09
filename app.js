@@ -111,8 +111,6 @@ app.use("/api/stock", stockRoute)
 // Receipt photo → expense fields. Mounted before /api/expenses so its paths win.
 app.use("/api/expenses/receipt", require("./routes/receipts"));
 app.use("/api/expenses", expenseRoutes);
-// Income (salary, refunds, …): its own collection; the expenses summary adds it per month.
-app.use("/api/income", require("./routes/income"));
 app.use("/api/webpush", webPushRoutes)
 app.use("/api/news", newsRoutes);
 

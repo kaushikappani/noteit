@@ -3,9 +3,8 @@ const mongoose = require("mongoose");
 const moment = require("moment-timezone");
 const { protect } = require("../middleware/protect");
 const { browserOnly, rejectCrossSite } = require("../middleware/browserSession");
-const { Expenses, ExpenseDraft, GmailSeenMessage, ExpenseBudget, Income } = require("../config/models");
-const { validateExpenseInput, validateIncomeInput } = require("../functions/validateExpense");
-const { resolveTimezone, parseYear, yearRange } = require("../functions/periods");
+const { Expenses, ExpenseDraft, GmailSeenMessage, ExpenseBudget, EXPENSE_CATEGORIES } = require("../config/models");
+const { validateExpenseInput } = require("../functions/validateExpense");
 const {
     checkBudgetAlerts, BUDGET_CATEGORIES, cleanLimits, monthSpendByCategory, staleAlertKeys, timeZone,
 } = require("../functions/budgetAlerts");
@@ -17,12 +16,26 @@ const appOnly = [protect, ...browserOnly];
 
 // "Investments" is money set aside, not money spent: summaries report it separately.
 const INVESTMENT_CATEGORY = "Investments";
+const DEFAULT_TIMEZONE = "UTC";
+
+// The caller's IANA timezone (e.g. "Asia/Kolkata") decides where a year/month starts.
+// Anything moment-timezone does not recognise falls back to UTC.
+const resolveTimezone = (tz) =>
+    typeof tz === "string" && tz.length <= 64 && moment.tz.zone(tz) ? tz : DEFAULT_TIMEZONE;
+
+const parseYear = (value) => {
+    if (!/^\d{4}$/.test(String(value))) return null;
+    const year = Number(value);
+    return year >= 1970 && year <= 2999 ? year : null;
+};
+
+// [start, end) of a calendar year in the given timezone, as UTC instants.
+const yearRange = (year, tz) => ({
+    start: moment.tz({ year, month: 0, date: 1 }, tz).toDate(),
+    end: moment.tz({ year: year + 1, month: 0, date: 1 }, tz).toDate(),
+});
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-
-// Savings rate: the share of income not spent. Investments are not spending, so money invested is
-// part of what was saved. null without income (there is nothing to take a share of).
-const savingsRate = (income, spent) => (income > 0 ? Math.round(((income - spent) / income) * 1000) / 10 : null);
 
 const emptyTotals = () => ({ total: 0, spent: 0, invested: 0, count: 0 });
 
@@ -45,17 +58,8 @@ const categoryList = (map) =>
         .map(([category, v]) => ({ category, total: round2(v.total), count: v.count }))
         .sort((a, b) => b.total - a.total);
 
-// Income fields added next to a bucket's spent/invested. `count` stays the number of expenses.
-const addIncomeFields = (bucket, income, incomeCount) => {
-    bucket.income = round2(income);
-    bucket.incomeCount = incomeCount;
-    bucket.saved = round2(income - bucket.spent);
-    bucket.savingsRate = savingsRate(income, bucket.spent);
-    return bucket;
-};
-
-// rows / incomeRows: [{ _id: { year, month, category }, total, count }] -> one year's month/category summary
-const buildYearSummary = (year, rows, incomeRows = []) => {
+// rows: [{ _id: { year, month, category }, total, count }] -> one year's month/category summary
+const buildYearSummary = (year, rows) => {
     const summary = {
         year,
         ...emptyTotals(),
@@ -75,31 +79,12 @@ const buildYearSummary = (year, rows, incomeRows = []) => {
         categories[_id.category].count += count;
     });
 
-    const monthIncome = summary.months.map(() => ({ total: 0, count: 0 }));
-    const incomeCategories = {};
-    incomeRows.filter((r) => r._id.year === year).forEach(({ _id, total, count }) => {
-        const m = monthIncome[_id.month - 1];
-        if (!m) return;
-        m.total += total;
-        m.count += count;
-        if (!incomeCategories[_id.category]) incomeCategories[_id.category] = { total: 0, count: 0 };
-        incomeCategories[_id.category].total += total;
-        incomeCategories[_id.category].count += count;
-    });
-
-    summary.months.forEach((m, i) => {
+    summary.months.forEach((m) => {
         roundTotals(m);
         Object.keys(m.byCategory).forEach((c) => { m.byCategory[c] = round2(m.byCategory[c]); });
-        addIncomeFields(m, monthIncome[i].total, monthIncome[i].count);
     });
     summary.categories = categoryList(categories);
-    summary.incomeCategories = categoryList(incomeCategories);
-    roundTotals(summary);
-    return addIncomeFields(
-        summary,
-        monthIncome.reduce((s, m) => s + m.total, 0),
-        monthIncome.reduce((s, m) => s + m.count, 0),
-    );
+    return roundTotals(summary);
 };
 
 
@@ -156,8 +141,6 @@ router.route("/").get(protect, async (req, res) => {
 // GET /api/expenses/summary?year=2026&tz=Asia/Kolkata
 // Month/category aggregates for `year` and `year - 1`, per-year totals across all years,
 // and (when `year` is the current year) last year's totals up to the same calendar day.
-// Every bucket also carries income, incomeCount, saved (income − spent) and savingsRate (% of
-// income not spent, null without income); `count` stays the number of expenses.
 router.route("/summary").get(protect, async (req, res) => {
     const tz = resolveTimezone(req.query.tz);
     const now = moment.tz(tz);
@@ -181,9 +164,7 @@ router.route("/summary").get(protect, async (req, res) => {
         // Same period last year = Jan 1 .. same calendar day (inclusive).
         const samePeriodEnd = isCurrentYear ? today.clone().subtract(1, "year").add(1, "day") : null;
 
-        const incomeCategory = { $ifNull: ["$category", "Other"] };
-
-        const [yearRows, monthRows, samePeriodRows, incomeYearRows, incomeMonthRows, incomeSameRows] = await Promise.all([
+        const [yearRows, monthRows, samePeriodRows] = await Promise.all([
             Expenses.aggregate([
                 { $match: { ...base, date: { $type: "date" } } },
                 { $group: { _id: { year: inTz("$year"), category }, total: { $sum: "$cost" }, count: { $sum: 1 } } },
@@ -204,27 +185,6 @@ router.route("/summary").get(protect, async (req, res) => {
                     { $group: { _id: category, total: { $sum: "$cost" }, count: { $sum: 1 } } },
                 ])
                 : Promise.resolve(null),
-            // Income, in the same shapes, so months can show income, saved and savings rate.
-            Income.aggregate([
-                { $match: { ...base, date: { $type: "date" } } },
-                { $group: { _id: { year: inTz("$year") }, total: { $sum: "$amount" }, count: { $sum: 1 } } },
-            ]),
-            Income.aggregate([
-                { $match: { ...base, date: { $gte: previous.start, $lt: current.end } } },
-                {
-                    $group: {
-                        _id: { year: inTz("$year"), month: inTz("$month"), category: incomeCategory },
-                        total: { $sum: "$amount" },
-                        count: { $sum: 1 },
-                    },
-                },
-            ]),
-            samePeriodEnd
-                ? Income.aggregate([
-                    { $match: { ...base, date: { $gte: previous.start, $lt: samePeriodEnd.toDate() } } },
-                    { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
-                ])
-                : Promise.resolve(null),
         ]);
 
         const years = {};
@@ -232,13 +192,6 @@ router.route("/summary").get(protect, async (req, res) => {
             if (_id.year == null) return;
             if (!years[_id.year]) years[_id.year] = { year: _id.year, ...emptyTotals() };
             addToTotals(years[_id.year], _id.category, total, count);
-        });
-        const yearIncome = {};
-        incomeYearRows.forEach(({ _id, total, count }) => {
-            if (_id.year == null) return;
-            yearIncome[_id.year] = { total, count };
-            // A year with income but no expenses is still a year with data.
-            if (!years[_id.year]) years[_id.year] = { year: _id.year, ...emptyTotals() };
         });
 
         let previousSamePeriod = null;
@@ -249,24 +202,21 @@ router.route("/summary").get(protect, async (req, res) => {
                 addToTotals(totals, _id, total, count);
                 categories[_id] = { total, count };
             });
-            const sameIncome = (incomeSameRows && incomeSameRows[0]) || { total: 0, count: 0 };
-            previousSamePeriod = addIncomeFields({
+            previousSamePeriod = {
                 from: `${year - 1}-01-01`,
                 to: samePeriodEnd.clone().subtract(1, "day").format("YYYY-MM-DD"),
                 ...roundTotals(totals),
                 categories: categoryList(categories),
-            }, sameIncome.total, sameIncome.count);
+            };
         }
 
         return res.status(200).json({
             year,
             timezone: tz,
             asOf: isCurrentYear ? today.format("YYYY-MM-DD") : null,
-            years: Object.values(years)
-                .map((y) => addIncomeFields(roundTotals(y), (yearIncome[y.year] || {}).total || 0, (yearIncome[y.year] || {}).count || 0))
-                .sort((a, b) => a.year - b.year),
-            current: buildYearSummary(year, monthRows, incomeMonthRows),
-            previous: buildYearSummary(year - 1, monthRows, incomeMonthRows),
+            years: Object.values(years).map(roundTotals).sort((a, b) => a.year - b.year),
+            current: buildYearSummary(year, monthRows),
+            previous: buildYearSummary(year - 1, monthRows),
             previousSamePeriod,
         });
     } catch (e) {
@@ -299,7 +249,6 @@ const isObjectId = (id) => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id);
 
 const presentDraft = (d) => ({
     _id: d._id,
-    kind: d.kind === "income" ? "income" : "expense",
     cost: d.cost,
     currency: d.currency,
     category: d.category,
@@ -330,88 +279,24 @@ const restoreDraft = (draft) => ExpenseDraft.create(draft.toObject()).catch(() =
 
 router.get("/drafts", draftGuards, async (req, res) => {
     try {
-        const drafts = await ExpenseDraft.find({ user: req.user._id }).sort({ date: -1, createdAt: -1 }).limit(200).lean();
+        // Only expense categories: income drafts (Salary, Refund, …) made while income tracking was
+        // briefly live can't be accepted any more; they just expire.
+        const drafts = await ExpenseDraft.find({ user: req.user._id, category: { $in: EXPENSE_CATEGORIES } })
+            .sort({ date: -1, createdAt: -1 })
+            .limit(200)
+            .lean();
         return res.status(200).json(drafts.map(presentDraft));
     } catch (e) {
         return res.status(500).json({ message: "Failed to load drafts" });
     }
 });
 
-// An income draft (a credit alert) accepted into Income: same claim / restore / ledger rules as an expense.
-async function acceptIncomeDraft(req, res, body) {
-    const edits = validateIncomeInput(
-        { cost: body.cost, category: body.category, description: body.description, date: body.date },
-        { partial: true, draft: true },
-    );
-    if (edits.error) return res.status(400).json({ message: edits.error });
-
-    let draft;
-    try {
-        draft = await ExpenseDraft.findOneAndDelete({ _id: req.params.id, user: req.user._id, kind: "income" })
-            .select("+sourceRef +generation");
-    } catch (e) {
-        return res.status(500).json({ message: "Could not accept the draft" });
-    }
-    if (!draft) return res.status(404).json({ message: "Draft not found" });
-
-    const pick = (field, fallback) => (edits.value[field] !== undefined ? edits.value[field] : fallback);
-    const final = validateIncomeInput({
-        amount: pick("amount", draft.cost),
-        category: pick("category", draft.category),
-        description: pick("description", draft.description),
-        date: pick("date", draft.date.toISOString()),
-    }, { draft: true });
-    if (final.error) {
-        await restoreDraft(draft);
-        return res.status(400).json({ message: final.error });
-    }
-
-    let income;
-    try {
-        income = await Income.create({
-            user: req.user._id,
-            amount: final.value.amount,
-            category: final.value.category,
-            description: final.value.description || final.value.category,
-            date: final.value.date,
-            source: "gmail",
-            sourceRef: draft.sourceRef,
-        });
-    } catch (e) {
-        if (e && e.code === 11000) {
-            await settle(req.user._id, draft.sourceRef, "accepted");
-            return res.status(200).json({ alreadyAccepted: true });
-        }
-        await restoreDraft(draft);
-        return res.status(500).json({ message: "Could not save the income" });
-    }
-
-    await settle(req.user._id, draft.sourceRef, "accepted");
-    const saved = income.toObject();
-    delete saved.user;
-    delete saved.sourceRef;
-    return res.status(201).json({ kind: "income", income: saved });
-}
-
 // Accept: optional edits { cost, category, description, date }, then the draft
-// becomes a real expense (or, for an income draft, an Income entry). Claiming
-// with findOneAndDelete first means a double tap, or an accept racing a
-// decline, can only ever win once.
+// becomes a real expense. Claiming with findOneAndDelete first means a double
+// tap, or an accept racing a decline, can only ever win once.
 router.post("/drafts/:id/accept", draftGuards, async (req, res) => {
     if (!isObjectId(req.params.id)) return res.status(404).json({ message: "Draft not found" });
     const body = req.body && typeof req.body === "object" ? req.body : {};
-
-    // Which rules apply (and where it ends up) depends on the draft's kind.
-    let kind;
-    try {
-        const found = await ExpenseDraft.findOne({ _id: req.params.id, user: req.user._id }).select("kind").lean();
-        if (!found) return res.status(404).json({ message: "Draft not found" });
-        kind = found.kind === "income" ? "income" : "expense";
-    } catch (e) {
-        return res.status(500).json({ message: "Could not accept the draft" });
-    }
-    if (kind === "income") return acceptIncomeDraft(req, res, body);
-
     const edits = validateExpenseInput(
         { cost: body.cost, category: body.category, description: body.description, date: body.date },
         { strict: true, partial: true },
@@ -420,8 +305,7 @@ router.post("/drafts/:id/accept", draftGuards, async (req, res) => {
 
     let draft;
     try {
-        // kind: older drafts have none, and they are expenses.
-        draft = await ExpenseDraft.findOneAndDelete({ _id: req.params.id, user: req.user._id, kind: { $ne: "income" } })
+        draft = await ExpenseDraft.findOneAndDelete({ _id: req.params.id, user: req.user._id })
             .select("+sourceRef +generation +embedding +modelVersion");
     } catch (e) {
         return res.status(500).json({ message: "Could not accept the draft" });
@@ -495,28 +379,15 @@ router.delete("/drafts/:id", draftGuards, async (req, res) => {
     }
 });
 
-// GET /api/expenses/analysis?tz=Asia/Kolkata — see functions/expenseAnalysis.js for the shape.
-// The original keys (monthlyData, overview, healthScore, …) are still in the response.
 router.route("/analysis").get(protect, async (req, res) => {
     try {
         const { computeFullAnalysis } = require("../functions/expenseAnalysis");
-        const [expenses, incomes, budgetDoc] = await Promise.all([
-            Expenses.find({ user: req.user._id, isActive: true })
-                .sort({ date: -1, createdAt: -1 })
-                .select("date description category cost")
-                .lean(),
-            Income.find({ user: req.user._id, isActive: true })
-                .select("date description category amount")
-                .lean(),
-            ExpenseBudget.findOne({ user: req.user._id }).select("limits").lean(),
-        ]);
+        const expenses = await Expenses.find({ user: req.user._id, isActive: true })
+            .sort({ date: -1, createdAt: -1 })
+            .select("-createdAt -updatedAt -user")
+            .lean();
 
-        const analysis = computeFullAnalysis(expenses, {
-            incomes,
-            budgets: cleanLimits(budgetDoc && budgetDoc.limits),
-            now: new Date(),
-            tz: resolveTimezone(req.query.tz, timeZone()),
-        });
+        const analysis = computeFullAnalysis(expenses);
         return res.status(200).json(analysis);
     } catch (e) {
         res.status(500).json({ message: e.message || "Analysis failed" });

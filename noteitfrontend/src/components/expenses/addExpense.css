@@ -10,7 +10,6 @@
   --s-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   --s-bad: #f48c8c;
   --s-good: #6fd472;
-  --s-income: #3dd598;
 
   position: fixed;
   left: 0;
@@ -109,36 +108,6 @@
   letter-spacing: 0.5px;
 }
 .xp-sheet-amount input::placeholder { color: rgba(255, 255, 255, 0.25); }
-
-/* Expense | Income switch. Full-width halves: big targets, and the active side says which list it goes to. */
-.xp-sheet-kind {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  margin: 4px 0 14px;
-  border-radius: 14px;
-  background: var(--s-field);
-  border: 1px solid var(--s-border);
-}
-
-.xp-sheet-kind-btn {
-  min-height: 44px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  font-weight: 600;
-  color: var(--s-text-2) !important;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.xp-sheet-kind-btn.active { color: #fff !important; background: var(--s-accent); }
-.xp-sheet-kind-btn.income.active { background: #187a57; } /* white text at 5:1 */
-.xp-sheet-kind-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(122, 111, 240, 0.7); }
-.xp-sheet-kind-btn:disabled { cursor: progress; }
-
-.xp-sheet-amount.income span { color: var(--s-income, #3dd598); } /* the draft sheet has no --s-* of its own */
-.xp-sheet-amount.income:focus-within { border-color: var(--s-income, #3dd598); }
 
 .xp-sheet-hint {
   min-height: 1.3em;

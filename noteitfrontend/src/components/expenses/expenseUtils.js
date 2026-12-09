@@ -9,22 +9,6 @@ export const KNOWN_CATEGORIES = ['Needs', 'Wants', 'Food', 'Investments', 'Other
 // money set aside, not spent.
 export const BUDGET_CATEGORIES = KNOWN_CATEGORIES.filter((c) => c !== INVESTMENTS);
 
-// ─── Income ───
-// Money coming in, stored apart from expenses (/api/income). Savings rate = (income − spent) /
-// income; Investments are not spending, so money invested counts as saved.
-export const INCOME_CATEGORIES = ['Salary', 'Business', 'Interest & dividends', 'Refund', 'Gift', 'Other'];
-// One colour for every income category: in lists it says "money in", next to the spend blue.
-export const INCOME_COLOR = '#2bb683';
-export const SAVINGS_TARGET = 20;
-
-export const isIncome = (item) => !!item && item._kind === 'income';
-export const amountOf = (income) => Number(income.amount) || 0;
-export const sumAmount = (list) => list.reduce((s, i) => s + amountOf(i), 0);
-
-/** null without income: a savings rate needs something to take a share of. */
-export const savingsRate = (income, spent) => (income > 0 ? ((income - spent) / income) * 100 : null);
-export const formatRate = (rate) => `${Math.round(rate) < 0 ? '−' : ''}${Math.abs(Math.round(rate))}%`;
-
 // Category colours keep the hues the page always used (Food blue, Wants orange, Needs amber,
 // Investments green, Others violet), stepped for the dark surface. Colour follows the category,
 // never its rank.
@@ -39,7 +23,6 @@ const EXTRA_COLORS = ['#00a888', '#e24d8b', '#eb6263'];
 
 export const categoryColor = (category) => {
     if (CATEGORY_COLORS[category]) return CATEGORY_COLORS[category];
-    if (INCOME_CATEGORIES.includes(category)) return INCOME_COLOR;
     const name = String(category || '');
     let hash = 0;
     for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
@@ -166,24 +149,6 @@ export const prepareYear = (expenses, year) => {
     return { items, months };
 };
 
-// Income entries of one year, annotated like expenses (and marked _kind: 'income') so lists can
-// mix them with expenses, then bucketed by month.
-export const prepareIncome = (incomes, year) => {
-    const items = (Array.isArray(incomes) ? incomes : [])
-        .map((i) => ({ ...i, _kind: 'income', _date: new Date(i.date) }))
-        .filter((i) => !Number.isNaN(i._date.getTime()) && i._date.getFullYear() === year)
-        .sort((a, b) => b._date - a._date);
-
-    const months = Array.from({ length: 12 }, () => ({ total: 0, count: 0, items: [] }));
-    items.forEach((i) => {
-        const m = months[i._date.getMonth()];
-        m.items.push(i);
-        m.count += 1;
-        m.total += amountOf(i);
-    });
-    return { items, months, total: sumAmount(items) };
-};
-
 // Spend (non-investment) per category, largest first.
 export const categoryTotals = (items) => {
     const map = {};
@@ -306,9 +271,7 @@ export const weekdayAverages = (items, year, today) => {
 };
 
 // ─── Gmail drafts ───
-// "income" drafts come from credit alerts (salary, interest, refunds) and are accepted into Income.
-export const isIncomeDraft = (d) => !!d && d.kind === 'income';
-export const draftTitle = (d) => d.merchant || d.description || (isIncomeDraft(d) ? 'Money received' : 'Unknown merchant');
+export const draftTitle = (d) => d.merchant || d.description || 'Unknown merchant';
 
 export const draftDate = (d) => {
     const date = d.date ? new Date(d.date) : null;

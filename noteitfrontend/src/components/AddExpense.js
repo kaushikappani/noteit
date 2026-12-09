@@ -2,9 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Modal from '@mui/material/Modal';
 import axios from 'axios';
 import Notification from './Notification';
-import {
-    categoryColor, cleanAmount, formatINR, INCOME_CATEGORIES, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT,
-} from './expenses/expenseUtils';
+import { categoryColor, cleanAmount, formatINR, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT } from './expenses/expenseUtils';
 import ReceiptScan from './expenses/ReceiptScan';
 import './expenses/addExpense.css';
 
@@ -16,25 +14,11 @@ const localYesterday = () => {
 };
 
 const LAST_CATEGORY_KEY = 'noteit.expenses.lastCategory';
-const LAST_INCOME_CATEGORY_KEY = 'noteit.expenses.lastIncomeCategory';
 
-// What each mode saves, and how it talks about it.
-const KINDS = {
-    expense: {
-        categories: KNOWN_CATEGORIES, lastKey: LAST_CATEGORY_KEY, title: 'Add expense', url: '/api/expenses/add',
-        amountPrompt: 'How much did you spend?', describe: 'What for?', placeholder: 'e.g. Groceries, Uber, Rent',
-    },
-    income: {
-        categories: INCOME_CATEGORIES, lastKey: LAST_INCOME_CATEGORY_KEY, title: 'Add income', url: '/api/income/add',
-        amountPrompt: 'How much came in?', describe: 'From / what for? (optional)', placeholder: 'e.g. Acme Corp, freelance invoice',
-    },
-};
-
-const readLast = (kind) => {
-    const { lastKey, categories } = KINDS[kind];
+const readLastCategory = () => {
     try {
-        const c = window.localStorage.getItem(lastKey);
-        return categories.includes(c) ? c : '';
+        const c = window.localStorage.getItem(LAST_CATEGORY_KEY);
+        return KNOWN_CATEGORIES.includes(c) ? c : '';
     } catch (_) {
         return '';
     }
@@ -43,14 +27,13 @@ const readLast = (kind) => {
 // Receipt saves go through the strict validator, which caps descriptions at 80 characters.
 const RECEIPT_DESCRIPTION_MAX = 80;
 
-const validate = ({ amount, category, description, date }, fromReceipt, kind = 'expense') => {
+const validate = ({ amount, category, description, date }, fromReceipt) => {
     const errors = {};
     const value = Number(amount);
     if (!amount || !Number.isFinite(value) || value <= 0) errors.amount = 'Enter an amount';
     else if (value > MAX_AMOUNT) errors.amount = 'That amount looks too large';
     if (!category) errors.category = 'Pick a category';
-    // Income can go without: "Salary" says it all, and the server falls back to the category.
-    if (kind === 'expense' && !description.trim()) errors.description = 'Add a short description';
+    if (!description.trim()) errors.description = 'Add a short description';
     else if (fromReceipt && description.trim().length > RECEIPT_DESCRIPTION_MAX) errors.description = `Keep it under ${RECEIPT_DESCRIPTION_MAX} characters`;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'Pick a date';
     return errors;
@@ -81,16 +64,11 @@ const useKeyboardInset = (active) => {
     return vars;
 };
 
-const emptyForm = (kind = 'expense') => ({ amount: '', category: readLast(kind), description: '', date: localToday() });
+const emptyForm = () => ({ amount: '', category: readLastCategory(), description: '', date: localToday() });
 
-/**
- * The add sheet: an Expense | Income switch, then amount, category, description and date.
- * `initialKind` picks the mode it opens in (the page's + opens on Expense; "Add income" links on Income).
- */
-const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
+const AddExpense = ({ fetchExpenses, children }) => {
     const [open, setOpen] = useState(false);
-    const [kind, setKind] = useState(initialKind);
-    const [form, setForm] = useState(() => emptyForm(initialKind));
+    const [form, setForm] = useState(emptyForm);
     const [touched, setTouched] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
@@ -105,9 +83,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
     const descriptionRef = useRef(null);
     const keyboardVars = useKeyboardInset(open);
 
-    const mode = KINDS[kind];
-    const isIncomeMode = kind === 'income';
-    const errors = validate(form, !!receipt, kind);
+    const errors = validate(form, !!receipt);
     const showErrors = touched ? errors : {};
     const today = localToday();
     const yesterday = localYesterday();
@@ -129,8 +105,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
     };
 
     const handleOpen = () => {
-        setKind(initialKind);
-        setForm(emptyForm(initialKind));
+        setForm((f) => ({ ...emptyForm(), category: f.category || readLastCategory() }));
         setTouched(false);
         setError(null);
         setSavedNote(null);
@@ -184,18 +159,6 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
         if (!saving) setOpen(false);
     };
 
-    // Amount, description and date carry over (an amount typed before noticing it's income);
-    // the category lists differ, so it goes back to the last one used in that mode.
-    const switchKind = (next) => {
-        if (next === kind || saving) return;
-        if (receipt) clearReceipt(); // receipts are expenses only
-        setKind(next);
-        setForm((f) => ({ ...f, category: readLast(next) }));
-        setTouched(false);
-        setError(null);
-        setSavedNote(null);
-    };
-
     const save = async (addAnother) => {
         setTouched(true);
         setError(null);
@@ -206,17 +169,18 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
         }
 
         setSaving(true);
-        const amount = Number(form.amount);
-        const payload = isIncomeMode
-            ? { amount, category: form.category, description: form.description.trim(), date: form.date }
-            : { cost: amount, category: form.category, description: form.description.trim(), date: form.date };
+        const payload = {
+            cost: Number(form.amount),
+            category: form.category,
+            description: form.description.trim(),
+            date: form.date,
+        };
         // A scanned-in expense goes through the receipt route so its source is recorded.
-        const url = !isIncomeMode && receipt ? '/api/expenses/receipt/save' : mode.url;
-        const label = `${isIncomeMode ? 'income ' : ''}${formatINR(amount, true)} · ${payload.category}`;
+        const url = receipt ? '/api/expenses/receipt/save' : '/api/expenses/add';
         try {
             await axios.post(url, payload, { withCredentials: true, headers: { 'Content-Type': 'application/json' } });
             try {
-                window.localStorage.setItem(mode.lastKey, payload.category);
+                window.localStorage.setItem(LAST_CATEGORY_KEY, payload.category);
             } catch (_) {
                 // private mode — not remembering is fine
             }
@@ -226,12 +190,12 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
             if (addAnother) {
                 // Same category and date are the likely next entry; only the specifics reset.
                 setForm((f) => ({ ...f, amount: '', description: '' }));
-                setSavedNote(`Saved ${label}${payload.description ? ` · ${payload.description}` : ''}`);
+                setSavedNote(`Saved ${formatINR(payload.cost, true)} · ${payload.category} · ${payload.description}`);
                 focusAmount();
             } else {
                 setOpen(false);
-                setForm(emptyForm(kind));
-                setAlert({ open: true, type: 'success', message: `Added ${label}` });
+                setForm(emptyForm());
+                setAlert({ open: true, type: 'success', message: `Added ${formatINR(payload.cost, true)} · ${payload.category}` });
             }
         } catch (e) {
             setError((e.response && e.response.data && e.response.data.message) || e.message || 'Could not save. Try again.');
@@ -245,7 +209,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
         ? showErrors.amount
         : form.amount && Number.isFinite(amountValue) && amountValue > 0
             ? `${formatINR(amountValue, !Number.isInteger(amountValue))}${fromReceipt('amount') ? ' · total from the receipt' : ''}`
-            : mode.amountPrompt;
+            : 'How much did you spend?';
     const receiptTag = (field) => (fromReceipt(field) ? <span className="xp-rc-tag">from receipt</span> : null);
 
     return (
@@ -258,7 +222,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
                 <div className="xp-sheet" style={keyboardVars} role="dialog" aria-modal="true" aria-labelledby="xp-add-title" tabIndex={-1}>
                     <div className="xp-sheet-handle" aria-hidden="true" />
                     <div className="xp-sheet-head">
-                        <h2 id="xp-add-title">{mode.title}</h2>
+                        <h2 id="xp-add-title">Add expense</h2>
                         <button type="button" className="xp-sheet-close" onClick={handleClose} aria-label="Close">×</button>
                     </div>
 
@@ -271,28 +235,10 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
                             save(false);
                         }}
                     >
-                        <div className="xp-sheet-kind" role="radiogroup" aria-label="Add an expense or income">
-                            {[['expense', 'Expense'], ['income', 'Income']].map(([value, text]) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={kind === value}
-                                    className={`xp-sheet-kind-btn ${value} ${kind === value ? 'active' : ''}`}
-                                    onClick={() => switchKind(value)}
-                                    disabled={saving}
-                                >
-                                    {text}
-                                </button>
-                            ))}
-                        </div>
+                        <ReceiptScan key={scanKey} onScanned={applyReceipt} onRemove={removeReceipt} disabled={saving} />
 
-                        {!isIncomeMode && (
-                            <ReceiptScan key={scanKey} onScanned={applyReceipt} onRemove={removeReceipt} disabled={saving} />
-                        )}
-
-                        <label className={`xp-sheet-amount ${isIncomeMode ? 'income' : ''} ${showErrors.amount ? 'invalid' : ''} ${fromReceipt('amount') ? 'from-receipt' : ''}`}>
-                            <span aria-hidden="true">{isIncomeMode ? '+₹' : '₹'}</span>
+                        <label className={`xp-sheet-amount ${showErrors.amount ? 'invalid' : ''} ${fromReceipt('amount') ? 'from-receipt' : ''}`}>
+                            <span aria-hidden="true">₹</span>
                             <input
                                 ref={amountRef}
                                 type="text"
@@ -300,7 +246,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
                                 enterKeyHint="next"
                                 autoComplete="off"
                                 placeholder="0"
-                                aria-label={isIncomeMode ? 'Amount received, in rupees' : 'Amount in rupees'}
+                                aria-label="Amount in rupees"
                                 aria-invalid={!!showErrors.amount}
                                 value={form.amount}
                                 onChange={(e) => set('amount')(cleanAmount(e.target.value))}
@@ -317,11 +263,11 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
                         <fieldset>
                             <legend className="xp-sheet-label">Category{showErrors.category ? ` — ${showErrors.category}` : ''}{receiptTag('category')}</legend>
                             <div className={`xp-sheet-chips ${showErrors.category ? 'invalid' : ''} ${fromReceipt('category') ? 'from-receipt' : ''}`} role="radiogroup">
-                                {mode.categories.map((c) => (
+                                {KNOWN_CATEGORIES.map((c) => (
                                     <label key={c} className={`xp-sheet-chip ${form.category === c ? 'active' : ''}`}>
                                         <input
                                             type="radio"
-                                            name={`xp-category-${kind}`}
+                                            name="xp-category"
                                             value={c}
                                             checked={form.category === c}
                                             onChange={() => set('category')(c)}
@@ -335,7 +281,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
 
                         <fieldset>
                             <label className="xp-sheet-label" htmlFor="xp-add-description">
-                                {mode.describe}{showErrors.description ? ` — ${showErrors.description}` : ''}{receiptTag('description')}
+                                What for?{showErrors.description ? ` — ${showErrors.description}` : ''}{receiptTag('description')}
                             </label>
                             <input
                                 id="xp-add-description"
@@ -345,7 +291,7 @@ const AddExpense = ({ fetchExpenses, children, initialKind = 'expense' }) => {
                                 enterKeyHint="done"
                                 autoCapitalize="sentences"
                                 maxLength={receipt ? RECEIPT_DESCRIPTION_MAX : 200}
-                                placeholder={mode.placeholder}
+                                placeholder="e.g. Groceries, Uber, Rent"
                                 value={form.description}
                                 onChange={(e) => set('description')(e.target.value)}
                             />

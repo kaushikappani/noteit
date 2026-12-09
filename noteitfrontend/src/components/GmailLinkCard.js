@@ -83,10 +83,7 @@ const GmailLinkCard = () => {
 
             {status.connected ? (
                 <>
-                    <p className="ss-sub">
-                        Bank, card &amp; UPI alerts from this inbox become drafts: debits as expenses, credits (salary, interest,
-                        refunds) as income. Read-only.
-                    </p>
+                    <p className="ss-sub">Bank, card &amp; UPI debit alerts from this inbox become expense drafts. Read-only.</p>
                     <ul className="ss-list">
                         <li className="ss-row">
                             <span className="ss-icon" aria-hidden="true">📧</span>
@@ -119,8 +116,7 @@ const GmailLinkCard = () => {
             ) : (
                 <>
                     <p className="ss-sub">
-                        Turn bank, card &amp; UPI alerts into drafts you approve: debits become expenses, credits (salary,
-                        interest, refunds) become income. Read-only; delink anytime.
+                        Turn bank, card &amp; UPI debit alerts into expense drafts you approve. Read-only; delink anytime.
                     </p>
                     <button type="button" className="ss-btn primary" onClick={connect} disabled={!!busy}>
                         {busy === 'connect' ? 'Opening Google…' : 'Connect Gmail'}
