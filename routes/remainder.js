@@ -3,23 +3,43 @@
  * are used by the app, the mobile client and the MCP reminder tools.)
  *
  *   GET    /api/remainders              pending reminders, soonest first (unchanged contract)
- *   GET    /api/remainders?scope=past   fired / completed in the last 30 days, newest first
- *   POST   /api/remainders/add          { description, date, note? } → 201 { message, reminder }
- *   PUT    /api/remainders/:id          { description?, date?, note? } → { reminder }
- *   POST   /api/remainders/:id/done     complete without waiting for it to fire
+ *   GET    /api/remainders?scope=past   fired / completed one-offs from the last 30 days, newest first
+ *   POST   /api/remainders/add          { description, date, note?, repeat? } → 201 { message, reminder }
+ *   PUT    /api/remainders/:id          { description?, date?, note?, repeat? } → { reminder }
+ *   POST   /api/remainders/:id/snooze   { preset } → { message, reminder }
+ *   POST   /api/remainders/:id/done     { occurrence? } → { reminder }
  *   DELETE /api/remainders/:id
  *
  * `date` may carry an offset (ISO 8601 with Z / +05:30), which is honoured as
  * given; a bare local time like "2026-03-01T10:30:00" is read in TIME_ZONE.
  * `note` links the reminder to a note the user owns or has been shared; the
  * notification then opens that note.
+ *
+ * `repeat` is one of REMINDER_REPEATS (default "none"). A repeating reminder
+ * never expires: each time it rings it moves on to its next occurrence, so it
+ * stays in the pending list with `date` = the next time and `firedAt` = the
+ * last time it rang, and never shows up in scope=past (which therefore only
+ * holds one-offs; a reminder switched to "none" joins it once it fires).
+ * "weekdays" means Mon–Fri: one set for a weekend starts the Monday after.
+ * Deleting a repeating reminder stops it; setting repeat to "none" makes it a
+ * one-off at its next occurrence.
+ *
+ * Snooze presets: 10m, 15m, 30m, 1h, 3h, tomorrow (9:00 AM). A one-off moves
+ * to the snooze time; a repeating reminder keeps its schedule and the response
+ * carries a new one-off copy that rings at the snooze time (a different _id).
+ *
+ * Done: a one-off is completed. A repeating reminder skips its upcoming
+ * occurrence — unless `occurrence` (the time that rang, sent by notification
+ * buttons) is given and the reminder has already moved past it, in which case
+ * nothing changes. See functions/reminderActions.js.
  */
 const express = require("express");
 const mongoose = require("mongoose");
 const moment = require("moment-timezone");
-const { Remainder, Note, NoteAccess } = require("../config/models");
+const { Remainder, Note, NoteAccess, REMINDER_REPEATS } = require("../config/models");
 const { protect } = require("../middleware/protect");
-const { scheduleReminder, cancelReminder } = require("../functions/remainderJobs");
+const { scheduleReminder, cancelReminder, nextOccurrence, firstOccurrence, isRepeating } = require("../functions/remainderJobs");
+const { snoozeReminder, completeReminder, SNOOZE_PRESETS } = require("../functions/reminderActions");
 
 const router = express.Router();
 
@@ -60,6 +80,7 @@ function present(reminder) {
         date: r.date,
         expired: r.expired,
         firedAt: r.firedAt || null,
+        repeat: r.repeat || "none",
         note,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
@@ -76,7 +97,7 @@ async function ownReminder(req, res) {
     return reminder;
 }
 
-/** Validate description/date/note from a body. `partial` for PUT. Returns { fields } or { error }. */
+/** Validate description/date/note/repeat from a body. `partial` for PUT. Returns { fields } or { error }. */
 async function readFields(req, { partial = false } = {}) {
     const body = req.body || {};
     const fields = {};
@@ -106,6 +127,12 @@ async function readFields(req, { partial = false } = {}) {
         fields.date = date;
     }
 
+    if (!partial || body.repeat !== undefined) {
+        const repeat = body.repeat === undefined || body.repeat === null || body.repeat === "" ? "none" : String(body.repeat).trim().toLowerCase();
+        if (!REMINDER_REPEATS.includes(repeat)) return { error: `repeat must be one of: ${REMINDER_REPEATS.join(", ")}` };
+        fields.repeat = repeat;
+    }
+
     delete fields._noteTitle;
     return { fields };
 }
@@ -114,6 +141,7 @@ router.route("/add").post(protect, async (req, res) => {
     try {
         const { fields, error } = await readFields(req);
         if (error) return res.status(400).json({ message: error });
+        fields.date = firstOccurrence(fields.date, fields.repeat);
 
         const reminder = await new Remainder({ user: req.user._id, ...fields }).save();
         scheduleReminder(reminder);
@@ -158,7 +186,12 @@ router.route("/:id").put(protect, async (req, res) => {
         if (fields.date) {
             reminder.expired = false;
             reminder.firedAt = null;
+        } else if (fields.repeat && isRepeating(fields.repeat) && reminder.expired) {
+            // Making a finished reminder repeat brings it back at its next occurrence.
+            reminder.date = nextOccurrence(reminder.date, reminder.repeat, new Date());
+            reminder.expired = false;
         }
+        if (fields.date || fields.repeat) reminder.date = firstOccurrence(reminder.date, reminder.repeat);
         await reminder.save();
         scheduleReminder(reminder);
         await reminder.populate("note", "title");
@@ -169,14 +202,34 @@ router.route("/:id").put(protect, async (req, res) => {
     }
 });
 
+router.route("/:id/snooze").post(protect, async (req, res) => {
+    try {
+        const preset = req.body && req.body.preset;
+        if (!SNOOZE_PRESETS.includes(preset)) {
+            return res.status(400).json({ message: `preset must be one of: ${SNOOZE_PRESETS.join(", ")}` });
+        }
+        const reminder = await snoozeReminder(req.params.id, req.user._id, preset);
+        if (!reminder) return res.status(404).json({ message: "Reminder not found" });
+        const until = moment(reminder.date).tz(TIME_ZONE()).format("ddd D MMM, h:mm A");
+        return res.json({ message: `Snoozed until ${until}`, reminder: present(reminder) });
+    } catch (e) {
+        console.error("Error snoozing reminder:", e);
+        return res.status(500).json({ message: "Could not snooze the reminder" });
+    }
+});
+
 router.route("/:id/done").post(protect, async (req, res) => {
     try {
-        const reminder = await ownReminder(req, res);
-        if (!reminder) return;
-        cancelReminder(reminder._id);
-        reminder.expired = true;
-        await reminder.save();
-        await reminder.populate("note", "title");
+        const body = req.body || {};
+        // Without `occurrence` (the app's "done"), a repeating reminder skips its upcoming one.
+        let opts = { skip: true };
+        if (body.occurrence !== undefined && body.occurrence !== null && body.occurrence !== "") {
+            const occurrence = parseDate(body.occurrence);
+            if (!occurrence) return res.status(400).json({ message: "occurrence must be a valid date and time" });
+            opts = { occurrence };
+        }
+        const reminder = await completeReminder(req.params.id, req.user._id, opts);
+        if (!reminder) return res.status(404).json({ message: "Reminder not found" });
         return res.json({ reminder: present(reminder) });
     } catch (e) {
         console.error("Error completing reminder:", e);

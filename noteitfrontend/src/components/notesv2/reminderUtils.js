@@ -123,6 +123,88 @@ export const groupPending = (reminders, now = new Date()) => {
     return groups.filter((g) => g.items.length);
 };
 
+/* ---------- repeating reminders ---------- */
+
+/** How a reminder can repeat: the API's values, with labels. */
+export const REPEAT_OPTIONS = [
+    { id: "none", label: "None" },
+    { id: "daily", label: "Daily" },
+    { id: "weekdays", label: "Weekdays" },
+    { id: "weekly", label: "Weekly" },
+    { id: "monthly", label: "Monthly" },
+    { id: "yearly", label: "Yearly" },
+];
+
+export const isRepeating = (reminder) => !!reminder && !!reminder.repeat && reminder.repeat !== "none";
+
+/** "Daily", "Weekdays", … — empty for a one-off. */
+export const repeatLabel = (repeat) => {
+    const option = repeat && repeat !== "none" && REPEAT_OPTIONS.find((o) => o.id === repeat);
+    return option ? option.label : "";
+};
+
+const isWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
+
+/** A "weekdays" reminder set for a Saturday or Sunday starts on the Monday after (as the server does). */
+export const firstOccurrence = (value, repeat) => {
+    const d = new Date(value);
+    if (repeat !== "weekdays" || Number.isNaN(d.getTime())) return d;
+    while (isWeekend(d)) d.setDate(d.getDate() + 1);
+    return d;
+};
+
+const ordinal = (n) => {
+    const tens = n % 100;
+    if (tens >= 11 && tens <= 13) return `${n}th`;
+    return `${n}${{ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+};
+
+/** "Every day at 9:00 AM" · "Mon–Fri at 9:00 AM" · "Every Monday at 9:00 AM" · "Every month on the 15th at 9:00 AM" … */
+export const repeatSummary = (repeat, value) => {
+    const d = new Date(value);
+    if (!isRepeating({ repeat }) || Number.isNaN(d.getTime())) return "";
+    const time = timeOnly(d);
+    switch (repeat) {
+        case "daily":
+            return `Every day at ${time}`;
+        case "weekdays":
+            return `Mon–Fri at ${time}`;
+        case "weekly":
+            return `Every ${d.toLocaleDateString([], { weekday: "long" })} at ${time}`;
+        case "monthly":
+            // Shorter months get their last day instead.
+            return `Every month on the ${ordinal(d.getDate())}${d.getDate() > 28 ? " (or the last day)" : ""} at ${time}`;
+        case "yearly":
+            return `Every year on ${d.toLocaleDateString([], { day: "numeric", month: "short" })} at ${time}`;
+        default:
+            return "";
+    }
+};
+
+/* ---------- snoozing ---------- */
+
+// The quick snoozes offered in the app; the ids are the API's presets (POST /:id/snooze).
+export const SNOOZE_CHOICES = [
+    { id: "10m", label: "10 min", long: "10 minutes" },
+    { id: "1h", label: "1 hour", long: "1 hour" },
+    { id: "tomorrow", label: "Tomorrow", long: "tomorrow morning" },
+];
+const SNOOZE_MINUTES = { "10m": 10, "15m": 15, "30m": 30, "1h": 60, "3h": 180 };
+
+/** When a snooze preset ends: so many minutes from now, or 9:00 AM tomorrow. */
+export const snoozeDate = (preset, now = new Date()) =>
+    preset === "tomorrow" ? tomorrowAt9(now) : new Date(now.getTime() + (SNOOZE_MINUTES[preset] || 60) * MINUTE);
+
+// How long after ringing a reminder still offers "snooze" at the top of the list.
+export const JUST_RANG_MS = 2 * 60 * MINUTE;
+
+/** Rang (fired) within the last JUST_RANG_MS. */
+export const justRang = (reminder, now = new Date()) => {
+    if (!reminder || !reminder.firedAt) return false;
+    const ago = now.getTime() - new Date(reminder.firedAt).getTime();
+    return ago >= -MINUTE && ago < JUST_RANG_MS;
+};
+
 /** Pending reminders per note id, soonest first. */
 export const remindersByNote = (reminders) => {
     const map = {};

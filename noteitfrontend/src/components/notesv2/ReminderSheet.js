@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BellFill, JournalText, Pencil, Trash, XLg } from "react-bootstrap-icons";
+import { ArrowRepeat, BellFill, JournalText, Pencil, Trash, XLg } from "react-bootstrap-icons";
 import Sheet from "./Sheet";
-import { formatRelative, formatWhen, fromLocalInput, quickTimes, timeOnly, toLocalInput } from "./reminderUtils";
+import {
+    REPEAT_OPTIONS,
+    firstOccurrence,
+    formatRelative,
+    formatWhen,
+    fromLocalInput,
+    isRepeating,
+    quickTimes,
+    repeatLabel,
+    repeatSummary,
+    timeOnly,
+    toLocalInput,
+} from "./reminderUtils";
 import { errorMessage, noteTitle } from "./noteUtils";
+import "./reminders.css";
 
 const validate = ({ description, when, linked }) => {
     const errors = {};
@@ -17,12 +30,15 @@ const validate = ({ description, when, linked }) => {
  * Add or edit a reminder. `note` links a new reminder to a note ("Remind me" on a note: the
  * text is then optional and defaults to the note's title). `reminder` edits an existing one;
  * a fired or completed one gets an empty time so a new one is picked (that re-activates it).
+ * `repeat` is always sent; on a repeating reminder the time is its next occurrence, and changing it
+ * moves the whole series.
  *
  * onSubmit(payload, reminder) does the request and resolves when saved; a rejection's message is shown.
  */
 const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSubmit, onEditOther, onDeleteOther }) => {
     const [description, setDescription] = useState("");
     const [when, setWhen] = useState("");
+    const [repeat, setRepeat] = useState("none");
     const [chip, setChip] = useState(null);
     const [linked, setLinked] = useState(null);
     const [touched, setTouched] = useState(false);
@@ -44,10 +60,12 @@ const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSu
         if (reminder) {
             setDescription(reminder.description || "");
             setWhen(reminder.expired ? "" : toLocalInput(reminder.date));
+            setRepeat(reminder.repeat || "none");
             setLinked(reminder.note || null);
         } else {
             setDescription("");
             setWhen("");
+            setRepeat("none");
             setLinked(note || null);
         }
         setChip(null);
@@ -84,7 +102,7 @@ const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSu
         }
         // "In 1 hour" means an hour from saving, not from when the chip was tapped.
         const date = chip === "hour" ? options.find((o) => o.id === "hour").date : chosen;
-        const payload = { description: description.trim(), date: date.toISOString() };
+        const payload = { description: description.trim(), date: date.toISOString(), repeat };
         // Always send the link on edit too: an empty text then falls back to the note's title.
         if (linked) payload.note = linked._id;
         else if (isEdit) payload.note = null;
@@ -100,6 +118,9 @@ const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSu
     };
 
     const others = noteReminders.filter((r) => r._id !== reminderId);
+    // What the repeat means for the chosen time, and where a weekdays series really starts.
+    const starts = chosen && repeat === "weekdays" ? firstOccurrence(chosen, repeat) : null;
+    const shifted = starts && starts.getTime() !== chosen.getTime();
     const title = isEdit ? (reminder.expired ? "Remind me again" : "Edit reminder") : note ? "Remind me about this note" : "New reminder";
 
     return (
@@ -155,7 +176,14 @@ const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSu
                                 <li key={r._id}>
                                     <BellFill className="nv2-existing-icon" aria-hidden="true" />
                                     <span className="nv2-existing-text">
-                                        <strong>{formatWhen(r.date, now)}</strong>
+                                        <strong>
+                                            {formatWhen(r.date, now)}
+                                            {isRepeating(r) && (
+                                                <em className="nv2-existing-repeat">
+                                                    <ArrowRepeat aria-hidden="true" /> {repeatLabel(r.repeat)}
+                                                </em>
+                                            )}
+                                        </strong>
                                         {r.description && r.description !== (linked && linked.title) && <span>{r.description}</span>}
                                     </span>
                                     <button type="button" className="nv2-icon-btn" onClick={() => onEditOther(r)} aria-label={`Edit reminder for ${formatWhen(r.date, now)}`} title="Edit">
@@ -244,6 +272,32 @@ const ReminderSheet = ({ open, onClose, reminder, note, noteReminders = [], onSu
                                     ? "Pick a new time to bring this reminder back."
                                     : " "}
                     </p>
+                </fieldset>
+
+                <fieldset>
+                    <legend className="nv2-sheet-label">Repeat</legend>
+                    <div className="nv2-repeat-chips">
+                        {REPEAT_OPTIONS.map((o) => (
+                            <label key={o.id} className="nv2-repeat-chip">
+                                <input
+                                    type="radio"
+                                    name="nv2-reminder-repeat"
+                                    value={o.id}
+                                    checked={repeat === o.id}
+                                    onChange={() => setRepeat(o.id)}
+                                />
+                                <span>{o.label}</span>
+                            </label>
+                        ))}
+                    </div>
+                    {isRepeating({ repeat }) && (
+                        <p className="nv2-when-hint" aria-live="polite">
+                            <ArrowRepeat aria-hidden="true" />
+                            {chosen
+                                ? `${repeatSummary(repeat, starts || chosen)}${shifted ? ` · starts ${formatWhen(starts, now)}` : ""}`
+                                : "Pick the first time above."}
+                        </p>
+                    )}
                 </fieldset>
 
                 {error && (

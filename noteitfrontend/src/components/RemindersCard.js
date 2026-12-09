@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { Card, Button, Modal, Form, ListGroup } from "react-bootstrap";
-import { PlusCircle } from "react-bootstrap-icons";
+import { ArrowRepeat, PlusCircle } from "react-bootstrap-icons";
+import { REPEAT_OPTIONS, isRepeating, repeatLabel } from "./notesv2/reminderUtils";
 
 
 import './css/Remainders.css'; // Import custom CSS
 
-const RemindersCard = ({  }) => {
+const EMPTY_REMINDER = { description: "", date: "", time: "", repeat: "none" };
+
+const RemindersCard = () => {
     const [reminders, setReminders] = useState([]);
     const [showModal, setShowModal] = useState(false);
-    const [newReminder, setNewReminder] = useState({ description: "", date: "", time: "" });
+    const [newReminder, setNewReminder] = useState(EMPTY_REMINDER);
+    const [error, setError] = useState(null);
     const fetchReminders = async () => {
         try {
             const { data } = await axios.get("/api/remainders"); // Correct endpoint for fetching reminders
@@ -24,7 +28,10 @@ const RemindersCard = ({  }) => {
         fetchReminders();
     }, []);
 
-    const handleOpenModal = () => setShowModal(true);
+    const handleOpenModal = () => {
+        setError(null);
+        setShowModal(true);
+    };
     const handleCloseModal = () => setShowModal(false);
 
     const handleChange = (e) => {
@@ -34,18 +41,25 @@ const RemindersCard = ({  }) => {
 
     const handleSubmit = async () => {
         try {
-            // Combine date and time into a single Date object
+            // Combine date and time (local) into one moment. The API wants an ISO string: a bare
+            // millisecond number isn't a date it accepts.
             const combinedDateTime = new Date(`${newReminder.date}T${newReminder.time}`);
+            if (!newReminder.date || !newReminder.time || Number.isNaN(combinedDateTime.getTime())) {
+                setError("Pick a date and a time.");
+                return;
+            }
 
             await axios.post("/api/remainders/add", {
                 description: newReminder.description,
-                date: combinedDateTime.getTime() // Send timestamp
+                date: combinedDateTime.toISOString(),
+                repeat: newReminder.repeat,
             });
-            setNewReminder({ description: "", date: "", time: "" });
+            setNewReminder(EMPTY_REMINDER);
             handleCloseModal();
             fetchReminders();
         } catch (error) {
             console.error("Error adding reminder:", error);
+            setError((error.response && error.response.data && error.response.data.message) || "Couldn't add the reminder.");
         }
     };
 
@@ -69,6 +83,12 @@ const RemindersCard = ({  }) => {
                                 <div className="reminder-content">
                                     <span>{reminder.description}</span>
                                     <small className="text-muted">
+                                        {/* A repeating reminder's date is the next time it rings. */}
+                                        {isRepeating(reminder) && (
+                                            <span className="reminder-repeat" title={`Repeats: ${repeatLabel(reminder.repeat).toLowerCase()}`}>
+                                                <ArrowRepeat aria-hidden="true" /> {repeatLabel(reminder.repeat)} · next{" "}
+                                            </span>
+                                        )}
                                         {new Date(reminder.date).toLocaleString()}
                                     </small>
                                 </div>
@@ -120,6 +140,27 @@ const RemindersCard = ({  }) => {
                                 className="form-control-lg"
                             />
                         </Form.Group>
+                        <Form.Group controlId="formRepeat" className="mt-3">
+                            <Form.Label>Repeat</Form.Label>
+                            <Form.Control
+                                as="select"
+                                name="repeat"
+                                value={newReminder.repeat}
+                                onChange={handleChange}
+                                className="form-control-lg"
+                            >
+                                {REPEAT_OPTIONS.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </Form.Control>
+                        </Form.Group>
+                        {error && (
+                            <p className="text-danger mt-3 mb-0" role="alert">
+                                {error}
+                            </p>
+                        )}
                     </Form>
                 </Modal.Body>
                 <Modal.Footer>

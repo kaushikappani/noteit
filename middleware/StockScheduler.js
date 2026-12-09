@@ -581,18 +581,27 @@ const getGlobalIndices = async () => {
 }
 
 
-async function triggerNotifications(req, user) {
+/**
+ * Push { title, body, data?, actions? } to the user's web and mobile subscriptions.
+ * `data.url` is what a tap opens; any other `data` fields ride along (a reminder's id for its
+ * buttons). `actions` defaults to Accept/Decline. `opts.dedupe: false` lets an identical payload
+ * through within the push cool-down (see config/webPush.js).
+ */
+async function triggerNotifications(req, user, { dedupe = true } = {}) {
   console.log("Triggering notifications...");
 
-  const { title, body, data } = req;
+  const { title, body, data, actions } = req;
+  const { url, ...extra } = data || {};
 
   const msgReq = {
     title,
     body,
+    // url first, as it always was: the cool-down key is this JSON, so existing alerts keep theirs.
     data: {
-      url: data ? data.url : "/"
+      url: data ? url : "/",
+      ...extra
     },
-    actions: [
+    actions: Array.isArray(actions) ? actions : [
       { action: 'accept', title: 'Accept' },
       { action: 'decline', title: 'Decline' }
     ]
@@ -605,11 +614,11 @@ async function triggerNotifications(req, user) {
     const { web, mobile } = user.subscriptions;
 
     if (web.endpoint) {
-      sendNotification(web, jsonData);
+      sendNotification(web, jsonData, { dedupe });
     }
 
     if (mobile.endpoint) {
-      sendNotification(mobile, jsonData);
+      sendNotification(mobile, jsonData, { dedupe });
     }
   } catch (error) {
     console.error("Error retrieving or sending notifications:", error);

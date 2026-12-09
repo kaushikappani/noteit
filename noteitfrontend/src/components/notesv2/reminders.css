@@ -1,0 +1,209 @@
+/*
+ * Repeating reminders and quick snooze: the repeat badge, the "just reminded" rows and their
+ * Snooze / Done strip (RemindersView) and the Repeat picker (ReminderSheet).
+ * Same design language as pages/NotesV2.css and its variables (--nv2-*; --s-* inside the sheet).
+ */
+
+/* ---------- repeat badge ---------- */
+
+.nv2-rem-repeat {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--nv2-accent-tint);
+  color: var(--nv2-accent-text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.nv2-rem-repeat svg {
+  flex: none;
+}
+
+/* Read out, not shown. */
+.nv2-rem-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- quick actions under a row ---------- */
+
+.nv2-rem.has-quick {
+  flex-wrap: wrap;
+}
+.nv2-rem-quick {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  /* lines up with the text, past the 44px done circle */
+  padding: 0 10px 10px 46px;
+}
+.nv2-rem-quick-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--nv2-border);
+  background: var(--nv2-surface-2);
+  color: var(--nv2-text);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, filter 0.15s ease;
+}
+.nv2-rem-quick-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+.nv2-rem-quick-btn:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
+}
+.nv2-rem-quick-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+.nv2-rem-quick-btn svg {
+  flex: none;
+  color: var(--nv2-accent-text);
+}
+.nv2-rem-quick-btn.done {
+  background: var(--nv2-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.nv2-rem-quick-btn.done svg {
+  color: #fff;
+}
+.nv2-rem-quick-btn.done:hover:not(:disabled) {
+  background: var(--nv2-accent);
+  filter: brightness(1.08);
+}
+
+/* ---------- "just reminded" ---------- */
+
+.nv2-rem-group.rang .nv2-section-label {
+  color: var(--nv2-accent-text);
+}
+.nv2-rem.rang {
+  border-color: rgba(122, 111, 240, 0.35);
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
+}
+.nv2-rem-bell {
+  color: var(--nv2-accent-text);
+  font-size: 1.05rem;
+}
+
+/* A short confirmation after snoozing a repeating reminder (the page's toast covers the rest). */
+.nv2-rem-notice {
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--nv2-border);
+  background: var(--nv2-surface-2);
+  color: var(--nv2-text);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.nv2-rem-notice.error {
+  border-color: rgba(244, 140, 140, 0.4);
+  color: var(--nv2-bad);
+}
+
+/* ---------- sheet: repeat picker ---------- */
+
+.nv2-repeat-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.nv2-repeat-chip {
+  position: relative;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* The radio stays in the page for keyboards and screen readers; the label is the chip. */
+.nv2-repeat-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.nv2-repeat-chip span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--s-border);
+  background: var(--s-field);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease;
+}
+.nv2-repeat-chip:hover span {
+  background: rgba(255, 255, 255, 0.1);
+}
+.nv2-repeat-chip input:checked + span {
+  background: var(--nv2-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.nv2-repeat-chip input:focus-visible + span {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
+}
+
+/* the sheet's "already set for this note" list */
+.nv2-existing-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  font-style: normal;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--nv2-accent-text);
+}
+
+/* ---------- phones ---------- */
+
+@media (pointer: coarse) {
+  .nv2-rem-quick-btn {
+    min-height: 44px;
+  }
+}
+@media (max-width: 480px) {
+  /* every pixel for the buttons: they start under the circle */
+  .nv2-rem-quick {
+    padding-left: 10px;
+  }
+}

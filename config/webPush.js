@@ -29,8 +29,10 @@ const processQueue = async () => {
         const response = await webPush.sendNotification(subscription, dataToSend);
         console.log('Push notification sent', response);
 
-        const coolDown = process.env.NOTIFICATION_COOL_DOWN_HOURS || 6;
-        client.set(redisKey.toLowerCase(), 'sent', 'EX', coolDown * 60 * 60);
+        if (redisKey) {
+            const coolDown = process.env.NOTIFICATION_COOL_DOWN_HOURS || 6;
+            client.set(redisKey.toLowerCase(), 'sent', 'EX', coolDown * 60 * 60);
+        }
 
     } catch (err) {
         console.error('Error sending notification', err);
@@ -44,12 +46,18 @@ const processQueue = async () => {
 };
 
 
-const sendNotification = async (subscription, dataToSend = '') => {
-    const redisKey = `notification:${subscription.endpoint}:${dataToSend}`.toLowerCase();
+/**
+ * Queue a push. By default a payload identical to one sent to the same endpoint within
+ * NOTIFICATION_COOL_DOWN_HOURS is dropped (repeated stock alerts). `dedupe: false` skips that
+ * check, and records nothing, for pushes that must always arrive — a reminder ringing again
+ * with the same text (daily, or snoozed) — whose sender already guarantees no duplicates.
+ */
+const sendNotification = async (subscription, dataToSend = '', { dedupe = true } = {}) => {
+    const redisKey = dedupe ? `notification:${subscription.endpoint}:${dataToSend}`.toLowerCase() : null;
 
     const getAsync = util.promisify(client.get).bind(client);
 
-    const notificationExists = await getAsync(redisKey);
+    const notificationExists = redisKey ? await getAsync(redisKey) : null;
 
     let coolDown = process.env.NOTIFICATION_COOL_DOWN_HOURS || 6;
 

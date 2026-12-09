@@ -1,10 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import axios from "axios";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import ListSubheader from "@mui/material/ListSubheader";
 import {
     Alarm,
     ArrowCounterclockwise,
+    ArrowRepeat,
     BellFill,
     BellSlash,
     CheckLg,
@@ -15,8 +17,22 @@ import {
     ThreeDotsVertical,
     Trash,
 } from "react-bootstrap-icons";
-import { formatRelative, formatWhen, groupPending, inOneHour, timeOnly, tomorrowAt9 } from "./reminderUtils";
-import { noteTitle } from "./noteUtils";
+import {
+    JUST_RANG_MS,
+    SNOOZE_CHOICES,
+    formatRelative,
+    formatWhen,
+    groupPending,
+    inOneHour,
+    isRepeating,
+    justRang,
+    repeatLabel,
+    snoozeDate,
+    timeOnly,
+    tomorrowAt9,
+} from "./reminderUtils";
+import { errorMessage, noteTitle } from "./noteUtils";
+import "./reminders.css";
 
 const menuProps = {
     PaperProps: { className: "nv2-menu" },
@@ -34,15 +50,65 @@ const NoteChip = ({ note, label, onOpenNote }) =>
         </button>
     ) : null;
 
-const ReminderRow = ({ reminder, now, onDone, onSnooze, onEdit, onDelete, onOpenNote }) => {
+const RepeatBadge = ({ repeat }) => {
+    const label = repeatLabel(repeat);
+    if (!label) return null;
+    return (
+        <span className="nv2-rem-repeat" title={`Repeats: ${label.toLowerCase()}`}>
+            <ArrowRepeat aria-hidden="true" />
+            <span className="nv2-rem-sr">Repeats </span>
+            {label}
+        </span>
+    );
+};
+
+// Snooze presets plus Done, as a strip of big buttons under a reminder that is due or just rang.
+const QuickActions = ({ label, now, busy, onSnooze, onDone, doneTitle }) => (
+    <div className="nv2-rem-quick" role="group" aria-label={`Snooze or finish: ${label}`}>
+        {SNOOZE_CHOICES.map((c, i) => (
+            <button
+                key={c.id}
+                type="button"
+                className="nv2-rem-quick-btn"
+                disabled={busy}
+                onClick={() => onSnooze(c.id)}
+                aria-label={`Snooze ${c.long}`}
+                title={`Snooze until ${formatWhen(snoozeDate(c.id, now), now)}`}
+            >
+                {i === 0 && <Alarm aria-hidden="true" />}
+                {c.label}
+            </button>
+        ))}
+        <button type="button" className="nv2-rem-quick-btn done" disabled={busy} onClick={onDone} title={doneTitle}>
+            <CheckLg aria-hidden="true" /> Done
+        </button>
+    </div>
+);
+
+// "Done" on a reminder that rang only clears it from the top of the list (a one-off is already
+// finished, a repeating one has moved on), so which ones were cleared is kept on this device,
+// per ring: { id: firedAt }.
+const DISMISSED_KEY = "nv2-rem-dismissed";
+const readDismissed = () => {
+    try {
+        return JSON.parse(window.localStorage.getItem(DISMISSED_KEY)) || {};
+    } catch (e) {
+        return {};
+    }
+};
+
+// A repeating reminder's time is its next occurrence; "done" on it skips that one.
+const ReminderRow = ({ reminder, now, busy, onDone, onSnooze, onSnoozePreset, onEdit, onDelete, onOpenNote }) => {
     const [snoozeEl, setSnoozeEl] = useState(null);
     const [moreEl, setMoreEl] = useState(null);
     const overdue = new Date(reminder.date) < now;
+    const repeating = isRepeating(reminder);
     const label = reminder.description || noteTitle(reminder.note);
+    const doneTitle = repeating ? "Done — skip to the next one" : "Mark done";
 
     return (
-        <li className={`nv2-rem ${overdue ? "overdue" : ""}`}>
-            <button type="button" className="nv2-rem-done" onClick={() => onDone(reminder)} aria-label={`Mark done: ${label}`} title="Mark done">
+        <li className={`nv2-rem ${overdue ? "overdue has-quick" : ""}`}>
+            <button type="button" className="nv2-rem-done" onClick={() => onDone(reminder)} aria-label={`${doneTitle}: ${label}`} title={doneTitle}>
                 <span className="nv2-rem-circle" aria-hidden="true">
                     <CheckLg />
                 </span>
@@ -50,7 +116,9 @@ const ReminderRow = ({ reminder, now, onDone, onSnooze, onEdit, onDelete, onOpen
             <div className="nv2-rem-body">
                 <div className="nv2-rem-text">{label}</div>
                 <div className="nv2-rem-meta">
+                    <RepeatBadge repeat={reminder.repeat} />
                     <span className="nv2-rem-time" title={new Date(reminder.date).toLocaleString()}>
+                        {repeating && !overdue && <span className="nv2-rem-sr">Next: </span>}
                         {formatWhen(reminder.date, now)}
                     </span>
                     <span className="nv2-rem-rel">{formatRelative(reminder.date, now)}</span>
@@ -58,16 +126,20 @@ const ReminderRow = ({ reminder, now, onDone, onSnooze, onEdit, onDelete, onOpen
                 {reminder.note && <NoteChip note={reminder.note} label={label} onOpenNote={onOpenNote} />}
             </div>
             <div className="nv2-rem-actions">
-                <button
-                    type="button"
-                    className="nv2-icon-btn"
-                    aria-label={`Snooze: ${label}`}
-                    title="Snooze"
-                    aria-haspopup="menu"
-                    onClick={(e) => setSnoozeEl(e.currentTarget)}
-                >
-                    <Alarm aria-hidden="true" />
-                </button>
+                {/* Due ones get the quick strip below instead; a repeating series is moved with Edit
+                    (snoozing one that isn't due would just add a copy). */}
+                {!overdue && !repeating && (
+                    <button
+                        type="button"
+                        className="nv2-icon-btn"
+                        aria-label={`Snooze: ${label}`}
+                        title="Snooze"
+                        aria-haspopup="menu"
+                        onClick={(e) => setSnoozeEl(e.currentTarget)}
+                    >
+                        <Alarm aria-hidden="true" />
+                    </button>
+                )}
                 <button
                     type="button"
                     className="nv2-icon-btn"
@@ -79,6 +151,16 @@ const ReminderRow = ({ reminder, now, onDone, onSnooze, onEdit, onDelete, onOpen
                     <ThreeDotsVertical aria-hidden="true" />
                 </button>
             </div>
+            {overdue && (
+                <QuickActions
+                    label={label}
+                    now={now}
+                    busy={busy}
+                    onSnooze={(preset) => onSnoozePreset(reminder, preset)}
+                    onDone={() => onDone(reminder)}
+                    doneTitle={doneTitle}
+                />
+            )}
 
             <Menu anchorEl={snoozeEl} open={!!snoozeEl} onClose={() => setSnoozeEl(null)} {...menuProps}>
                 <ListSubheader className="nv2-menu-heading">Snooze until</ListSubheader>
@@ -128,6 +210,37 @@ const ReminderRow = ({ reminder, now, onDone, onSnooze, onEdit, onDelete, onOpen
                     <Trash className="nv2-menu-icon" aria-hidden="true" /> Delete
                 </MenuItem>
             </Menu>
+        </li>
+    );
+};
+
+// A reminder that rang in the last couple of hours, offered for a snooze (or cleared with Done).
+const JustRangRow = ({ reminder, now, busy, onSnoozePreset, onDismiss, onOpenNote }) => {
+    const label = reminder.description || noteTitle(reminder.note);
+    const repeating = isRepeating(reminder);
+    return (
+        <li className="nv2-rem rang has-quick">
+            <span className="nv2-rem-done static" aria-hidden="true">
+                <BellFill className="nv2-rem-bell" />
+            </span>
+            <div className="nv2-rem-body">
+                <div className="nv2-rem-text">{label}</div>
+                <div className="nv2-rem-meta">
+                    <span title={new Date(reminder.firedAt).toLocaleString()}>Reminded {timeOnly(reminder.firedAt)}</span>
+                    <span className="nv2-rem-rel">{formatRelative(reminder.firedAt, now)}</span>
+                    {repeating && <RepeatBadge repeat={reminder.repeat} />}
+                    {repeating && <span>Next: {formatWhen(reminder.date, now)}</span>}
+                </div>
+                {reminder.note && <NoteChip note={reminder.note} label={label} onOpenNote={onOpenNote} />}
+            </div>
+            <QuickActions
+                label={label}
+                now={now}
+                busy={busy}
+                onSnooze={(preset) => onSnoozePreset(reminder, preset)}
+                onDone={() => onDismiss(reminder)}
+                doneTitle="Done — clear it from here"
+            />
         </li>
     );
 };
@@ -237,8 +350,71 @@ const RemindersView = ({
     compact,
 }) => {
     const [showPast, setShowPast] = useState(false);
+    const [dismissed, setDismissed] = useState(readDismissed);
+    const [busyId, setBusyId] = useState(null);
+    const [notice, setNotice] = useState(null);
+    const mounted = useRef(true);
+
+    useEffect(() => {
+        mounted.current = true;
+        // Reminders that rang recently are offered at the top, and one-offs that rang have left the
+        // pending list for the past one: load it with the view.
+        if (!past.loaded && !past.loading) onLoadPast();
+        return () => {
+            mounted.current = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        if (!notice) return undefined;
+        const t = setTimeout(() => setNotice(null), 5000);
+        return () => clearTimeout(t);
+    }, [notice]);
+
+    const dismiss = (reminder) => {
+        const next = { [reminder._id]: String(reminder.firedAt) };
+        // Only rings that could still be shown are worth remembering.
+        Object.entries(dismissed).forEach(([id, firedAt]) => {
+            if (Date.now() - new Date(firedAt).getTime() < JUST_RANG_MS) next[id] = next[id] || firedAt;
+        });
+        setDismissed(next);
+        try {
+            window.localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+        } catch (e) {
+            // Private mode / storage full: it is cleared for this visit only.
+        }
+    };
+
+    const snoozePreset = async (reminder, preset) => {
+        // A one-off just moves: the page's snooze updates the lists and confirms it.
+        if (!isRepeating(reminder)) return onSnooze(reminder, snoozeDate(preset, new Date()));
+        // A repeating reminder keeps its schedule: the server adds a one-off copy at the snooze time
+        // (and moves the series past an occurrence that is due but hasn't rung).
+        setBusyId(reminder._id);
+        try {
+            const { data } = await axios.post(`/api/remainders/${reminder._id}/snooze`, { preset }, { withCredentials: true });
+            if (!mounted.current) return undefined;
+            if (reminder.firedAt) dismiss(reminder);
+            onRetry();
+            setNotice({ text: `Snoozed until ${formatWhen(data.reminder.date)} — the repeating reminder stays on schedule.` });
+        } catch (e) {
+            if (mounted.current) setNotice({ text: errorMessage(e, "Couldn't snooze the reminder."), error: true });
+        } finally {
+            if (mounted.current) setBusyId(null);
+        }
+        return undefined;
+    };
+
     const groups = groupPending(reminders, now);
-    const rowProps = { now, onDone, onSnooze, onEdit, onDelete, onOpenNote };
+    const rowProps = { now, onDone, onSnooze, onSnoozePreset: snoozePreset, onEdit, onDelete, onOpenNote };
+
+    // Rang recently and not cleared: one-offs from the past list (unless snoozed back into the
+    // pending one meanwhile) and repeating ones, which stay pending at their next time.
+    const pendingIds = new Set(reminders.map((r) => r._id));
+    const rang = [...past.items.filter((r) => !pendingIds.has(r._id)), ...reminders.filter(isRepeating)]
+        .filter((r) => justRang(r, now) && dismissed[r._id] !== String(r.firedAt))
+        .sort((a, b) => new Date(b.firedAt) - new Date(a.firedAt));
 
     const togglePast = () => {
         const next = !showPast;
@@ -273,6 +449,34 @@ const RemindersView = ({
                 </div>
             )}
 
+            {notice && (
+                <p className={`nv2-rem-notice ${notice.error ? "error" : ""}`} role={notice.error ? "alert" : "status"}>
+                    {notice.text}
+                </p>
+            )}
+
+            {rang.length > 0 && (
+                <div className="nv2-rem-group rang">
+                    <h2 className="nv2-section-label">
+                        Just reminded
+                        <span className="nv2-section-count">{rang.length}</span>
+                    </h2>
+                    <ul className="nv2-rem-list">
+                        {rang.map((r) => (
+                            <JustRangRow
+                                key={r._id}
+                                reminder={r}
+                                now={now}
+                                busy={busyId === r._id}
+                                onSnoozePreset={snoozePreset}
+                                onDismiss={dismiss}
+                                onOpenNote={onOpenNote}
+                            />
+                        ))}
+                    </ul>
+                </div>
+            )}
+
             {status.loading && !reminders.length ? (
                 <SkeletonRows />
             ) : groups.length ? (
@@ -284,7 +488,7 @@ const RemindersView = ({
                         </h2>
                         <ul className="nv2-rem-list">
                             {g.items.map((r) => (
-                                <ReminderRow key={r._id} reminder={r} {...rowProps} />
+                                <ReminderRow key={r._id} reminder={r} busy={busyId === r._id} {...rowProps} />
                             ))}
                         </ul>
                     </div>
