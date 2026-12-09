@@ -128,13 +128,26 @@ const computeCategoryAnalysis = (expenses) => {
 /**
  * Investment Analysis
  */
-const computeInvestmentAnalysis = (monthlyData) => {
-    const totalInvested = monthlyData.reduce((s, m) => s + m.investmentTotal, 0);
+// Investment rate = invested / (spent + invested): the share of all money going out of the account
+// that went into investments. The health score uses the same definition and gives full marks at 30%,
+// so that is the guide line here too.
+const TARGET_INVESTMENT_RATE = 30;
+const rateOf = (invested, spent) => {
+    const out = invested + spent;
+    return out > 0 ? Math.round((invested / out) * 1000) / 10 : null;
+};
+const sumOf = (months, field) => months.reduce((s, m) => s + m[field], 0);
+
+const computeInvestmentAnalysis = (monthlyData, expenses = []) => {
+    const totalInvested = sumOf(monthlyData, 'investmentTotal');
+    const totalSpent = sumOf(monthlyData, 'expenseTotal');
     const avgMonthly = monthlyData.length > 0 ? totalInvested / monthlyData.length : 0;
 
     const trend = monthlyData.map((m) => ({
         label: m.label,
         amount: m.investmentTotal,
+        spent: m.expenseTotal,
+        rate: rateOf(m.investmentTotal, m.expenseTotal),
     }));
 
     let growthRate = null;
@@ -146,7 +159,41 @@ const computeInvestmentAnalysis = (monthlyData) => {
         }
     }
 
-    return { totalInvested, avgMonthly, trend, growthRate };
+    const last3 = monthlyData.slice(-3);
+    const prev3 = monthlyData.slice(-6, -3);
+    const last3Rate = last3.length ? rateOf(sumOf(last3, 'investmentTotal'), sumOf(last3, 'expenseTotal')) : null;
+    const prev3Rate = prev3.length === 3 ? rateOf(sumOf(prev3, 'investmentTotal'), sumOf(prev3, 'expenseTotal')) : null;
+
+    const rated = trend.filter((t) => t.rate !== null);
+    const bestMonth = rated.length ? rated.reduce((best, t) => (t.rate > best.rate ? t : best)) : null;
+
+    // The month in progress isn't in monthlyData (it would skew every average): report it on its own.
+    const currentKey = getCurrentMonthKey();
+    let curInvested = 0;
+    let curSpent = 0;
+    expenses.forEach((e) => {
+        if (getMonthKey(e.date) !== currentKey) return;
+        if (e.category === 'Investments') curInvested += e.cost;
+        else curSpent += e.cost;
+    });
+    const currentMonth = curInvested + curSpent > 0
+        ? { label: getMonthLabel(currentKey), invested: curInvested, spent: curSpent, rate: rateOf(curInvested, curSpent) }
+        : null;
+
+    return {
+        totalInvested,
+        avgMonthly,
+        trend,
+        growthRate,
+        targetRate: TARGET_INVESTMENT_RATE,
+        overallRate: rateOf(totalInvested, totalSpent),
+        last3Rate,
+        prev3Rate,
+        currentMonth,
+        bestMonth: bestMonth ? { label: bestMonth.label, rate: bestMonth.rate } : null,
+        monthsAtTarget: rated.filter((t) => t.rate >= TARGET_INVESTMENT_RATE).length,
+        monthsRated: rated.length,
+    };
 };
 
 /**
@@ -475,7 +522,7 @@ const computeFullAnalysis = (expenses) => {
         monthlyData: monthlyDataClean,
         overview: computeOverviewStats(monthlyData),
         categories: computeCategoryAnalysis(expenses),
-        investments: computeInvestmentAnalysis(monthlyData),
+        investments: computeInvestmentAnalysis(monthlyData, expenses),
         healthScore: computeFinancialHealthScore(monthlyData),
         inflation: computeInflation(monthlyData),
         forecast: computeForecast(monthlyData),

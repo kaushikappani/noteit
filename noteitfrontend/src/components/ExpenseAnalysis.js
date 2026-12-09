@@ -23,6 +23,13 @@ const categoryColors = {
     Others: '#9C27B0',
 };
 
+// Green at or above the investment-rate guide, amber when investing a little, red when not at all.
+const rateColor = (rate, target) => (rate >= target ? '#43e97b' : rate > 0 ? '#fee140' : '#f5576c');
+const rateChange = (now, before) => {
+    const pts = Math.round((now - before) * 10) / 10;
+    return pts === 0 ? 'Same' : `${pts > 0 ? '▲' : '▼'} ${Math.abs(pts)} pts`;
+};
+
 const formatCurrency = (n) => {
     if (n == null) return '—';
     return '₹' + Number(n).toLocaleString('en-IN');
@@ -152,6 +159,33 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         ],
     };
 
+    // Investment rate per completed month: green at or above the guide, amber below, with the guide as a line.
+    const ratedTrend = investments.trend.filter((t) => t.rate !== null && t.rate !== undefined);
+    const investmentRateChart = ratedTrend.length ? {
+        labels: ratedTrend.map((t) => t.label),
+        datasets: [
+            {
+                type: 'bar',
+                label: 'Investment rate',
+                data: ratedTrend.map((t) => t.rate),
+                backgroundColor: ratedTrend.map((t) => (t.rate >= investments.targetRate ? 'rgba(67,233,123,0.75)' : 'rgba(254,225,64,0.7)')),
+                borderRadius: 4,
+                order: 2,
+            },
+            {
+                type: 'line',
+                label: `${investments.targetRate}% guide`,
+                data: ratedTrend.map(() => investments.targetRate),
+                borderColor: 'rgba(255,255,255,0.55)',
+                borderDash: [6, 5],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                fill: false,
+                order: 1,
+            },
+        ],
+    } : null;
+
     const savingsChartData = savings ? {
         labels: savings.monthlySavings.map((s) => s.label),
         datasets: [
@@ -179,6 +213,23 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         scales: {
             x: { ticks: { color: 'rgba(255,255,255,0.5)', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
             y: { ticks: { color: 'rgba(255,255,255,0.5)', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+        },
+    };
+
+    const investmentRateOptions = {
+        ...chartOptions,
+        plugins: {
+            ...chartOptions.plugins,
+            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}%` } },
+        },
+        scales: {
+            ...chartOptions.scales,
+            y: {
+                ...chartOptions.scales.y,
+                beginAtZero: true,
+                suggestedMax: Math.max(investments.targetRate + 10, ...ratedTrend.map((t) => t.rate)),
+                ticks: { ...chartOptions.scales.y.ticks, callback: (v) => `${v}%` },
+            },
         },
     };
 
@@ -211,6 +262,15 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                     <div className="stat-value">{formatCurrency(overview.totalInvestment)}</div>
                     <div className="stat-sub">{overview.investmentRate}% of total</div>
                 </div>
+                {investments.overallRate !== null && investments.overallRate !== undefined && (
+                    <div className="stat-card stat-card-green">
+                        <div className="stat-label">Investment Rate</div>
+                        <div className="stat-value" style={{ color: rateColor(investments.overallRate, investments.targetRate) }}>
+                            {investments.overallRate}%
+                        </div>
+                        <div className="stat-sub">of all money out · guide {investments.targetRate}%</div>
+                    </div>
+                )}
                 <div className="stat-card stat-card-blue">
                     <div className="stat-label">Avg Monthly Spend</div>
                     <div className="stat-value">{formatCurrency(Math.round(overview.avgMonthlySpend))}</div>
@@ -297,6 +357,53 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
     const renderInvestments = () => (
         <div>
+            {investmentRateChart && (
+                <>
+                    <div className="stats-grid">
+                        <div className="stat-card stat-card-green">
+                            <div className="stat-label">Investment Rate</div>
+                            <div className="stat-value" style={{ color: rateColor(investments.overallRate, investments.targetRate) }}>
+                                {investments.overallRate}%
+                            </div>
+                            <div className="stat-sub">of all money out, {investments.monthsRated} completed months</div>
+                        </div>
+                        {investments.last3Rate !== null && (
+                            <div className="stat-card stat-card-teal">
+                                <div className="stat-label">Last 3 Months</div>
+                                <div className="stat-value" style={{ color: rateColor(investments.last3Rate, investments.targetRate) }}>
+                                    {investments.last3Rate}%
+                                </div>
+                                {investments.prev3Rate !== null && (
+                                    <div className="stat-sub">
+                                        {rateChange(investments.last3Rate, investments.prev3Rate)} vs the 3 months before ({investments.prev3Rate}%)
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {investments.currentMonth && investments.currentMonth.rate !== null && (
+                            <div className="stat-card stat-card-blue">
+                                <div className="stat-label">{investments.currentMonth.label} so far</div>
+                                <div className="stat-value" style={{ color: rateColor(investments.currentMonth.rate, investments.targetRate) }}>
+                                    {investments.currentMonth.rate}%
+                                </div>
+                                <div className="stat-sub">
+                                    {formatCurrency(investments.currentMonth.invested)} invested of {formatCurrency(investments.currentMonth.invested + investments.currentMonth.spent)}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                    <div className="chart-section">
+                        <h3>📊 Investment Rate by Month</h3>
+                        <p className="stat-sub" style={{ margin: '0 0 10px' }}>
+                            Share of each month's money out that went to Investments. {investments.monthsAtTarget} of {investments.monthsRated} months
+                            reached the {investments.targetRate}% guide{investments.bestMonth ? ` · best: ${investments.bestMonth.label} (${investments.bestMonth.rate}%)` : ''}.
+                        </p>
+                        <div className="chart-wrapper">
+                            <Bar data={investmentRateChart} options={investmentRateOptions} />
+                        </div>
+                    </div>
+                </>
+            )}
             <div className="stats-grid">
                 <div className="stat-card stat-card-green">
                     <div className="stat-label">Total Invested</div>
