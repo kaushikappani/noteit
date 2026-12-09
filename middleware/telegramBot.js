@@ -6,9 +6,19 @@ const { NseIndia } = require('stock-nse-india');
 const fs = require('fs');
 const Jimp = require('jimp');
 const { User } = require('../config/models');
+const botRef = require('../services/telegram/botRef');
+const telegramHandlers = require('../services/telegram/handlers');
 const token = process.env.TELEGRAM_BOT_TOKEN;
 
-const bot = new TelegramBot(token, { polling: true });
+// Without a token there is nothing to poll; the handlers stay attached but idle,
+// and notify/reminders see no bot and resolve false.
+const bot = new TelegramBot(token, { polling: !!token });
+
+// The one polling instance: notify/reminders send through it (a second poller on
+// this token would steal updates). /start, /help, /today, /note, /unlink, quick
+// capture and inline buttons live in services/telegram/handlers.js.
+if (token) botRef.setBot(bot);
+telegramHandlers.register(bot);
 
 
 bot.on('polling_error', (error) => {
@@ -112,11 +122,6 @@ bot.onText(/^\/global/, async (msg) => {
     }
 });
 
-
-bot.onText(/^\/start/, async (msg) => {
-    const chatId = msg.chat.id;
-    bot.sendMessage(chatId, `Chat ID is: ${chatId}, Please contact Admin for access.`);
-})
 
 bot.onText(/^\/portfolio/, async (msg) => {
     const chatId = msg.chat.id;

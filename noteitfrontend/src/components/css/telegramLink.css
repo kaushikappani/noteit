@@ -1,0 +1,150 @@
+/* Profile → Telegram. Builds on sessions.css (.ss-card, .ss-row, .ss-btn …); scoped to .tg-card. */
+
+.tg-card .tg-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tg-card .ss-btn.primary {
+  min-width: 0;
+}
+
+.tg-card .tg-connect,
+.tg-card .tg-open {
+  width: 100%;
+  margin-left: 0; /* sessions.css indents row buttons on narrow phones; these stand alone */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-weight: 600;
+}
+.tg-card .tg-open:hover,
+.tg-card .tg-open:focus { color: #fff; }
+
+/* ─── "Try sending" ─── */
+.tg-examples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tg-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(122, 111, 240, 0.12);
+  border: 1px solid rgba(122, 111, 240, 0.28);
+  color: #d4cffd;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ─── Waiting for the bot ─── */
+.tg-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tg-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tg-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  animation: tg-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes tg-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-dot { animation: none; }
+}
+
+.tg-code-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tg-code-label {
+  display: block;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.tg-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-code {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+  color: #e6e3ff;
+  background: none;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.tg-copy {
+  flex: none;
+  min-height: 40px;
+  min-width: 72px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.tg-copy:hover { background: rgba(255, 255, 255, 0.1); }
+
+.tg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tg-expiry {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-cancel {
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -120,6 +120,9 @@ app.use("/api/remainders", remainderRoutes);
 app.use("/api/integrations/gmail", require("./routes/gmailIntegration"));
 require("./services/gmailExpenses/scheduler").start();
 
+// Telegram: link a chat to an account (quick capture, reminders, budget alerts).
+app.use("/api/integrations/telegram", require("./routes/telegram"));
+
 app.use("/gpt", aiGptRoutes);
 app.use("/api/tradebook", tradebookRoutes);
 
