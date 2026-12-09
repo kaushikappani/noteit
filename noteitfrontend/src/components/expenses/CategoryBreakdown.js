@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CategoryDot, Delta } from './ui';
 import {
-    categoryColor, categoryTotals, formatINR, INVESTMENTS, isInvestment, KNOWN_CATEGORIES, MONTHS_SHORT, pctChange, sumCost,
+    BUDGET_CATEGORIES, categoryColor, categoryTotals, cleanAmount, formatINR, INVESTMENTS, isInvestment, MONTHS_SHORT,
+    pctChange, sumCost,
 } from './expenseUtils';
 
 const budgetLevel = (used, limit) => (used > limit ? 'critical' : used / limit >= 0.8 ? 'warning' : 'ok');
@@ -9,6 +10,13 @@ const budgetLevel = (used, limit) => (used > limit ? 'critical' : used / limit >
 const CategoryBreakdown = ({ month, items, prevByCategory, budgets, onSaveBudgets, onSelectCategory }) => {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState({});
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState(null);
+    const mounted = useRef(true);
+
+    useEffect(() => () => {
+        mounted.current = false;
+    }, []);
 
     const totals = categoryTotals(items);
     const spent = totals.reduce((s, c) => s + c.total, 0);
@@ -21,30 +29,38 @@ const CategoryBreakdown = ({ month, items, prevByCategory, budgets, onSaveBudget
         if (c !== INVESTMENTS && !rows.find((r) => r.category === c)) rows.push({ category: c, total: 0, count: 0 });
     });
 
-    const editableCategories = Array.from(new Set([
-        ...KNOWN_CATEGORIES.filter((c) => c !== INVESTMENTS),
-        ...rows.map((r) => r.category),
-    ]));
+    // Budgets are kept on the server, which accepts exactly these categories.
+    const editableCategories = BUDGET_CATEGORIES;
 
     const startEditing = () => {
         const next = {};
         editableCategories.forEach((c) => { next[c] = budgets[c] ? String(budgets[c]) : ''; });
         setDraft(next);
+        setSaveError(null);
         setEditing(true);
     };
 
-    const save = () => {
-        onSaveBudgets(draft);
-        setEditing(false);
+    // The editor stays open with the message when saving fails, so nothing typed is lost.
+    const save = async () => {
+        if (saving) return;
+        setSaving(true);
+        setSaveError(null);
+        const error = await onSaveBudgets(draft);
+        if (!mounted.current) return;
+        setSaving(false);
+        if (error) setSaveError(error);
+        else setEditing(false);
     };
 
     const action = editing ? (
         <div className="xp-btn-row">
-            <button type="button" className="xp-chip" onClick={() => setEditing(false)}>Cancel</button>
-            <button type="button" className="xp-chip active" onClick={save}>Save</button>
+            <button type="button" className="xp-chip xp-chip-lg" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
+            <button type="button" className="xp-chip xp-chip-lg active" onClick={save} disabled={saving}>
+                {saving ? 'Saving…' : 'Save'}
+            </button>
         </div>
     ) : (
-        <button type="button" className="xp-chip" onClick={startEditing}>
+        <button type="button" className="xp-chip xp-chip-lg" onClick={startEditing}>
             {Object.keys(budgets).length ? 'Edit budgets' : 'Set budgets'}
         </button>
     );
@@ -53,26 +69,38 @@ const CategoryBreakdown = ({ month, items, prevByCategory, budgets, onSaveBudget
         <Card title="Where it went" subtitle={spent > 0 ? `${formatINR(spent)} across ${totals.length} categor${totals.length === 1 ? 'y' : 'ies'}` : null} action={action}>
             {editing ? (
                 <div className="xp-budget-editor">
-                    <p className="xp-muted xp-small">Monthly budget per category. Saved on this device only; leave blank for none.</p>
+                    <p className="xp-muted xp-small">
+                        Monthly budget per category, saved to your account. You get an alert at 80% and when you go over. Leave blank for none.
+                    </p>
                     {editableCategories.map((c) => (
                         <label key={c} className="xp-budget-input">
                             <span><CategoryDot category={c} /> {c}</span>
                             <span className="xp-input-wrap">
                                 <span className="xp-input-prefix">₹</span>
                                 <input
-                                    type="number"
-                                    inputMode="numeric"
-                                    min="0"
+                                    type="text"
+                                    inputMode="decimal"
+                                    enterKeyHint="done"
+                                    autoComplete="off"
                                     placeholder="No budget"
+                                    aria-label={`${c} monthly budget in rupees`}
                                     value={draft[c] || ''}
+                                    disabled={saving}
                                     onChange={(e) => {
-                                        const { value } = e.target;
+                                        const value = cleanAmount(e.target.value);
                                         setDraft((d) => ({ ...d, [c]: value }));
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            save();
+                                        }
                                     }}
                                 />
                             </span>
                         </label>
                     ))}
+                    {saveError && <p className="xp-form-error" role="alert">{saveError}</p>}
                 </div>
             ) : rows.length === 0 ? (
                 <p className="xp-empty">No spending this month.</p>

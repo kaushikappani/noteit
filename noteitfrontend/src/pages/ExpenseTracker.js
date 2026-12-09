@@ -21,6 +21,9 @@ import YearComparison from '../components/expenses/YearComparison';
 import { RecurringPayments, WeekdayPattern, YearByYear } from '../components/expenses/YearInsights';
 import { Card, Segmented } from '../components/expenses/ui';
 import useBudgets from '../components/expenses/useBudgets';
+import useRecurring from '../components/expenses/useRecurring';
+import RecurringCard from '../components/expenses/RecurringCard';
+import ExportControl from '../components/expenses/ExportControl';
 import GmailConnect from '../components/expenses/GmailConnect';
 import PendingDrafts from '../components/expenses/PendingDrafts';
 import {
@@ -84,6 +87,8 @@ const ExpenseTracker = () => {
     const [deletingId, setDeletingId] = useState(null);
     const [showAnalysis, setShowAnalysis] = useState(false);
     const [budgets, saveBudgets] = useBudgets(user && (user._id || user.email));
+    // Bumped whenever expenses change, so server-derived views (recurring payments) reload.
+    const [dataVersion, setDataVersion] = useState(0);
     // Gmail drafts. `gmail` stays null when the feature is off, which hides all of it.
     const [gmail, setGmail] = useState(null);
     const [drafts, setDrafts] = useState([]);
@@ -143,6 +148,7 @@ const ExpenseTracker = () => {
 
     const refresh = useCallback(() => {
         cache.current = {};
+        setDataVersion((v) => v + 1);
         loadYear(year, true);
     }, [loadYear, year]);
 
@@ -425,6 +431,20 @@ const ExpenseTracker = () => {
 
     const isCurrentYearShown = shownYear === currentYear;
     const recurringAsOf = isCurrentYearShown ? today : new Date(shownYear, 11, 31);
+    // The server's recurring card is about now ("upcoming this month"): it shows for the current
+    // month, and for the current year in the year view. Past years keep the in-page summary.
+    const isCurrentMonthShown = isCurrentYearShown && month === today.getMonth();
+    const showRecurringCard = !!prepared && (view === 'month' ? isCurrentMonthShown : isCurrentYearShown);
+    const recurring = useRecurring(TIMEZONE, showRecurringCard, dataVersion);
+    const recurringCard = (
+        <RecurringCard
+            data={recurring.data}
+            loading={recurring.loading}
+            error={recurring.error}
+            onRetry={() => setDataVersion((v) => v + 1)}
+            today={today}
+        />
+    );
     const atToday = year === currentYear && month === today.getMonth() && view === 'month';
 
     return (
@@ -461,6 +481,7 @@ const ExpenseTracker = () => {
                             onChange={setView}
                             options={[{ value: 'month', label: 'Month' }, { value: 'year', label: 'Year' }]}
                         />
+                        <ExportControl year={year} tz={TIMEZONE} />
                     </div>
 
                     {prepared && (
@@ -513,6 +534,7 @@ const ExpenseTracker = () => {
                                             onSelectDay={selectDay}
                                         />
                                     </div>
+                                    {showRecurringCard && recurringCard}
                                     <TopExpenses items={monthItems} />
                                     <div ref={transactionsRef} className="xp-anchor">
                                         <TransactionList
@@ -540,7 +562,9 @@ const ExpenseTracker = () => {
                                         </Card>
                                     )}
                                     <div className="xp-grid">
-                                        <RecurringPayments items={prepared.items} asOf={recurringAsOf} isCurrentYear={isCurrentYearShown} />
+                                        {showRecurringCard
+                                            ? recurringCard
+                                            : <RecurringPayments items={prepared.items} asOf={recurringAsOf} isCurrentYear={isCurrentYearShown} />}
                                         <WeekdayPattern items={prepared.items} year={shownYear} today={today} />
                                     </div>
                                     <TopExpenses items={prepared.items} title={`Biggest spends of ${shownYear}`} />

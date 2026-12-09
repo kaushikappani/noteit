@@ -5,6 +5,9 @@ export const INVESTMENTS = 'Investments';
 
 // Categories offered by the Add Expense form.
 export const KNOWN_CATEGORIES = ['Needs', 'Wants', 'Food', 'Investments', 'Others'];
+// Categories that can have a monthly budget (the server accepts exactly these): Investments is
+// money set aside, not spent.
+export const BUDGET_CATEGORIES = KNOWN_CATEGORIES.filter((c) => c !== INVESTMENTS);
 
 // Category colours keep the hues the page always used (Food blue, Wants orange, Needs amber,
 // Investments green, Others violet), stepped for the dark surface. Colour follows the category,

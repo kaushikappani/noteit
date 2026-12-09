@@ -2,10 +2,17 @@ const express = require("express");
 const mongoose = require("mongoose");
 const moment = require("moment-timezone");
 const { protect } = require("../middleware/protect");
-const { browserOnly } = require("../middleware/browserSession");
-const { Expenses, ExpenseDraft, GmailSeenMessage } = require("../config/models");
+const { browserOnly, rejectCrossSite } = require("../middleware/browserSession");
+const { Expenses, ExpenseDraft, GmailSeenMessage, ExpenseBudget } = require("../config/models");
 const { validateExpenseInput } = require("../functions/validateExpense");
+const {
+    checkBudgetAlerts, BUDGET_CATEGORIES, cleanLimits, monthSpendByCategory, staleAlertKeys, timeZone,
+} = require("../functions/budgetAlerts");
+const { detectRecurring, WINDOW_MONTHS } = require("../functions/recurringExpenses");
 const router = express.Router();
+
+// State-changing routes only the noteit website/app may call (not MCP clients), JSON only.
+const appOnly = [protect, ...browserOnly];
 
 // "Investments" is money set aside, not money spent: summaries report it separately.
 const INVESTMENT_CATEGORY = "Investments";
@@ -95,6 +102,8 @@ router.route("/add").post(protect, async (req, res) => {
     try {
         const expense = new Expenses({ user: req.user._id, cost: Number(cost), category, description, date });
         const saved = await expense.save();
+        // Fire-and-forget: the response never waits on notifications (checkBudgetAlerts never throws).
+        checkBudgetAlerts(req.user._id);
         saved.user = null;
         return res.status(201).json(saved);
     } catch (e) {
@@ -332,6 +341,7 @@ router.post("/drafts/:id/accept", draftGuards, async (req, res) => {
     }
 
     await settle(req.user._id, draft.sourceRef, "accepted");
+    checkBudgetAlerts(req.user._id); // fire-and-forget, never throws
     // Per-user learning: remember which category this user gives this merchant.
     require("../services/gmailExpenses/personalMemory")
         .remember(req.user._id, {
@@ -378,6 +388,211 @@ router.route("/analysis").get(protect, async (req, res) => {
         res.status(500).json({ message: e.message || "Analysis failed" });
     }
 })
+
+// ─── Monthly budgets ─────────────────────────────────────────────────────────
+// { limits: { [category]: amount } }. They drive the page's budget bars and checkBudgetAlerts.
+
+const MAX_BUDGET = 1e9;
+
+// PUT replaces the whole set: a category that is missing, empty or 0 has no budget.
+const parseLimits = (input) => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "limits must be an object" };
+    const limits = {};
+    for (const [category, raw] of Object.entries(input)) {
+        if (!BUDGET_CATEGORIES.includes(category)) {
+            return { error: `Budgets can only be set for ${BUDGET_CATEGORIES.join(", ")}` };
+        }
+        if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) continue;
+        const amount = typeof raw === "string" ? Number(raw.trim()) : raw;
+        if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount > MAX_BUDGET) {
+            return { error: `${category}: budget must be more than 0 and at most 1,00,00,00,000` };
+        }
+        const rounded = round2(amount);
+        if (rounded > 0) limits[category] = rounded;
+    }
+    return { value: limits };
+};
+
+router.get("/budgets", protect, async (req, res) => {
+    try {
+        const doc = await ExpenseBudget.findOne({ user: req.user._id }).select("limits").lean();
+        return res.status(200).json({ limits: cleanLimits(doc && doc.limits), categories: BUDGET_CATEGORIES });
+    } catch (e) {
+        return res.status(500).json({ message: "Failed to load budgets" });
+    }
+});
+
+router.put("/budgets", appOnly, async (req, res) => {
+    const parsed = parseLimits(req.body && req.body.limits);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const limits = parsed.value;
+
+    try {
+        const user = new mongoose.Types.ObjectId(String(req.user._id));
+        const existing = await ExpenseBudget.findOne({ user }).select("alerted").lean();
+        const update = { $set: { limits } };
+        if (existing && existing.alerted && existing.alerted.length) {
+            const now = moment.tz(timeZone());
+            const spend = await monthSpendByCategory(user, now);
+            const stale = staleAlertKeys(existing.alerted, limits, spend, now.format("YYYY-MM"));
+            // $pull of exact keys, not a rewrite of the array: an alert claimed meanwhile survives.
+            if (stale.length) update.$pull = { alerted: { $in: stale } };
+        }
+
+        const save = () => ExpenseBudget.findOneAndUpdate({ user }, update, { upsert: true, new: true }).select("limits").lean();
+        let doc;
+        try {
+            doc = await save();
+        } catch (e) {
+            if (!(e && e.code === 11000)) throw e;
+            doc = await save(); // two first-time saves raced on the unique user index; the doc exists now
+        }
+        return res.status(200).json({ limits: cleanLimits(doc && doc.limits), categories: BUDGET_CATEGORIES });
+    } catch (e) {
+        return res.status(500).json({ message: "Could not save budgets" });
+    }
+});
+
+// ─── Export ──────────────────────────────────────────────────────────────────
+// GET /api/expenses/export?format=csv|xlsx&year=2026&tz=Asia/Kolkata   (no year → every year)
+// Columns: Date (local YYYY-MM-DD), Description, Category, Amount, Source; oldest first.
+
+const EXPORT_HEADER = ["Date", "Description", "Category", "Amount", "Source"];
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+// Control characters are invalid in XLSX's XML and only ever got into a description by accident.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+
+const exportRow = (e, tz) => {
+    const when = e.date ? moment(e.date) : null;
+    return {
+        date: when && when.isValid() ? when.tz(tz).format("YYYY-MM-DD") : "",
+        description: (e.description == null ? "" : String(e.description)).replace(CONTROL_CHARS, "").slice(0, 32000),
+        category: e.category || "Others",
+        amount: round2(e.cost),
+        source: e.source || "manual",
+    };
+};
+
+// A spreadsheet runs a cell starting with = + - @ (or tab / CR) as a formula: a leading quote keeps
+// a description like "=HYPERLINK(...)" plain text. Amounts are numbers and are written as-is.
+const csvCell = (value) => {
+    if (typeof value === "number") return String(value);
+    let s = String(value);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+// RFC 4180 (CRLF rows), with a UTF-8 BOM so Excel reads ₹ and other non-ASCII text correctly.
+const toCsv = (rows) =>
+    "﻿" +
+    [EXPORT_HEADER, ...rows.map((r) => [r.date, r.description, r.category, r.amount, r.source])]
+        .map((cells) => cells.map(csvCell).join(","))
+        .join("\r\n") +
+    "\r\n";
+
+async function toXlsx(rows, sheetName) {
+    const ExcelJS = require("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "noteit";
+    workbook.created = new Date();
+    const sheet = workbook.addWorksheet(sheetName, { views: [{ state: "frozen", ySplit: 1 }] });
+    const amountFormat = '"₹"#,##0.00;-"₹"#,##0.00';
+    sheet.columns = [
+        { header: EXPORT_HEADER[0], key: "date", width: 12, style: { numFmt: "yyyy-mm-dd" } },
+        { header: EXPORT_HEADER[1], key: "description", width: 42 },
+        { header: EXPORT_HEADER[2], key: "category", width: 14 },
+        { header: EXPORT_HEADER[3], key: "amount", width: 15, style: { numFmt: amountFormat } },
+        { header: EXPORT_HEADER[4], key: "source", width: 10 },
+    ];
+    const header = sheet.getRow(1);
+    header.font = { bold: true };
+    header.alignment = { vertical: "middle" };
+    header.eachCell((cell) => {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E6FB" } };
+        cell.border = { bottom: { style: "thin", color: { argb: "FF7A6FF0" } } };
+    });
+
+    rows.forEach((r) => {
+        // A real date cell (sortable, filterable): the local calendar day at UTC midnight, which is
+        // how exceljs turns a Date into an Excel serial.
+        const [y, m, d] = r.date ? r.date.split("-").map(Number) : [];
+        sheet.addRow({ ...r, date: r.date ? new Date(Date.UTC(y, m - 1, d)) : null });
+    });
+    if (!rows.length) return workbook.xlsx.writeBuffer();
+
+    sheet.autoFilter = { from: "A1", to: `E${rows.length + 1}` };
+    const range = (col) => `${col}2:${col}${rows.length + 1}`;
+    const sum = (pick) => round2(rows.filter(pick).reduce((s, r) => s + r.amount, 0));
+    sheet.addRow({});
+    // Like the expenses page: Investments are reported apart from spending.
+    const totals = [
+        ["Total spent", `SUMIF(${range("C")},"<>${INVESTMENT_CATEGORY}",${range("D")})`, sum((r) => r.category !== INVESTMENT_CATEGORY)],
+        ["Invested", `SUMIF(${range("C")},"${INVESTMENT_CATEGORY}",${range("D")})`, sum((r) => r.category === INVESTMENT_CATEGORY)],
+        ["Total", `SUM(${range("D")})`, sum(() => true)],
+    ];
+    totals.forEach(([label, formula, result]) => {
+        const row = sheet.addRow({ description: label, amount: { formula, result } });
+        row.font = { bold: true };
+    });
+    return workbook.xlsx.writeBuffer();
+}
+
+router.get("/export", protect, rejectCrossSite, async (req, res) => {
+    const format = req.query.format === undefined ? "csv" : String(req.query.format).toLowerCase();
+    if (format !== "csv" && format !== "xlsx") {
+        return res.status(400).json({ message: "format must be csv or xlsx" });
+    }
+    let year = null;
+    if (req.query.year !== undefined && req.query.year !== "" && req.query.year !== "all") {
+        year = parseYear(req.query.year);
+        if (year === null) return res.status(400).json({ message: "Invalid year" });
+    }
+    const tz = resolveTimezone(req.query.tz);
+
+    try {
+        const filter = { user: req.user._id, isActive: true };
+        if (year !== null) {
+            const { start, end } = yearRange(year, tz);
+            filter.date = { $gte: start, $lt: end };
+        }
+        const expenses = await Expenses.find(filter)
+            .sort({ date: 1, createdAt: 1 })
+            .select("date description category cost source")
+            .lean();
+        const rows = expenses.map((e) => exportRow(e, tz));
+        const name = `noteit-expenses-${year === null ? "all" : year}.${format}`;
+        const body = format === "csv"
+            ? Buffer.from(toCsv(rows), "utf8")
+            : Buffer.from(await toXlsx(rows, year === null ? "Expenses" : `Expenses ${year}`));
+
+        // Headers only once the file is built, so a failure above still answers with plain JSON.
+        res.set({
+            "Content-Type": format === "csv" ? "text/csv; charset=utf-8" : XLSX_TYPE,
+            "Content-Disposition": `attachment; filename="${name}"`,
+            "Cache-Control": "private, no-store",
+        });
+        return res.status(200).send(body);
+    } catch (e) {
+        return res.status(500).json({ message: "Export failed" });
+    }
+});
+
+// ─── Recurring charges & subscriptions ──────────────────────────────────────
+// GET /api/expenses/recurring?tz=Asia/Kolkata → see functions/recurringExpenses.js for the shape.
+router.get("/recurring", protect, async (req, res) => {
+    const tz = resolveTimezone(req.query.tz);
+    try {
+        const now = new Date();
+        const since = moment.tz(now, tz).subtract(WINDOW_MONTHS, "months").startOf("day").toDate();
+        const expenses = await Expenses.find({ user: req.user._id, isActive: true, date: { $gte: since } })
+            .select("date description category cost")
+            .lean();
+        return res.status(200).json(detectRecurring(expenses, { now, tz }));
+    } catch (e) {
+        return res.status(500).json({ message: "Could not look for recurring payments" });
+    }
+});
 
 
 module.exports = router;
