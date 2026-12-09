@@ -1,0 +1,851 @@
+/*
+ * Ask NoteIt chat — the /genai page and the Notes v2 popup.
+ * Same design language as Notes v2 / expenses: dark surfaces, hairline borders, muted
+ * metadata, the #667eea → #764ba2 accent, 12–18px radii. Everything is prefixed nit-ask-
+ * (plus .nit-chat-launcher, which the phone tab bar hides) so nothing leaks into other pages.
+ */
+
+.nit-ask,
+.nit-ask-popup,
+.nit-ask-shell,
+.nit-chat-launcher {
+  --ask-bg: #222;
+  --ask-pane: #272727;
+  --ask-surface: rgba(255, 255, 255, 0.045);
+  --ask-surface-2: rgba(255, 255, 255, 0.075);
+  --ask-border: rgba(255, 255, 255, 0.09);
+  --ask-text: rgba(255, 255, 255, 0.94);
+  --ask-text-2: rgba(255, 255, 255, 0.66);
+  --ask-text-3: rgba(255, 255, 255, 0.5);
+  --ask-accent: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --ask-accent-solid: #7a6ff0;
+  --ask-accent-text: #b8b0ff;
+  --ask-accent-tint: rgba(122, 111, 240, 0.18);
+  --ask-bad: #f48c8c;
+}
+
+/* ---------- page (/genai) ---------- */
+
+/* No height of its own: the chat lives in the fixed shell, so the document never scrolls
+   behind it. flow-root keeps the navbar wrapper's margin from leaking out as page height. */
+.nit-ask-page {
+  display: flow-root;
+}
+
+/* Pinned between the fixed navbar and the phone tab bar (or the keyboard, when it's up):
+   the thread scrolls inside, the composer stays at the bottom. */
+.nit-ask-shell {
+  position: fixed;
+  top: var(--nit-ask-nav-h, 56px);
+  left: 0;
+  right: 0;
+  /* --nit-notice-h: the offline/sync strip docked on the tab bar (OfflineBanner). */
+  bottom: calc(var(--nit-tabbar-h, 0px) + var(--nit-notice-h, 0px));
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.nit-ask-shell.nit-ask-kb-open {
+  bottom: var(--nit-ask-kb, 0px);
+}
+
+/* ---------- panel ---------- */
+
+.nit-ask {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--ask-text);
+  font-size: 0.95rem;
+}
+.nit-ask--page {
+  max-width: 860px;
+}
+
+.nit-ask button,
+.nit-ask textarea,
+.nit-chat-launcher {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.nit-ask button:focus-visible,
+.nit-ask a:focus-visible,
+.nit-chat-launcher:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
+}
+
+.nit-ask-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ask-border);
+}
+.nit-ask--page .nit-ask-head {
+  padding: 12px 16px 10px;
+}
+.nit-ask-head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.nit-ask-logo {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--ask-accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+.nit-ask-head-text {
+  min-width: 0;
+}
+.nit-ask-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ask-text);
+}
+.nit-ask-subtitle {
+  margin: 1px 0 0;
+  font-size: 0.75rem;
+  color: var(--ask-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nit-ask-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nit-ask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface-2);
+  color: var(--ask-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.nit-ask a.nit-ask-btn {
+  color: var(--ask-text);
+  text-decoration: none;
+}
+.nit-ask-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+.nit-ask-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.nit-ask-icon-btn {
+  width: 38px;
+  padding: 0;
+}
+
+/* ---------- thread ---------- */
+
+.nit-ask-scroll {
+  position: relative; /* offsetParent for the "show a long answer from its start" scroll */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.nit-ask-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100%;
+  padding: 16px 16px 20px;
+}
+.nit-ask--popup .nit-ask-thread {
+  padding: 14px 14px 16px;
+  gap: 16px;
+}
+
+.nit-ask-msg {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.nit-ask-msg--user {
+  justify-content: flex-end;
+}
+.nit-ask-bubble {
+  max-width: min(85%, 560px);
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--ask-accent-tint);
+  border: 1px solid rgba(122, 111, 240, 0.34);
+  color: var(--ask-text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* AI messages are not bubbles: full width for tables and lists, with a small mark on wide screens. */
+.nit-ask-avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 9px;
+  background: var(--ask-accent);
+  color: #fff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+}
+.nit-ask-avatar.is-error {
+  background: rgba(244, 140, 140, 0.16);
+  color: var(--ask-bad);
+}
+@media (min-width: 640px) {
+  .nit-ask--page .nit-ask-avatar {
+    display: inline-flex;
+  }
+}
+.nit-ask-ai-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nit-ask-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 10px 6px 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(244, 140, 140, 0.28);
+  background: rgba(244, 140, 140, 0.08);
+  color: #f6b4b4;
+  font-size: 0.9rem;
+}
+.nit-ask-error > span {
+  flex: 1 1 200px;
+}
+
+.nit-ask-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface);
+  color: var(--ask-text-2);
+  font-size: 0.85rem;
+}
+
+/* ---------- markdown ---------- */
+
+.nit-ask-md {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--ask-text);
+}
+.nit-ask-md > :first-child {
+  margin-top: 0;
+}
+.nit-ask-md > :last-child {
+  margin-bottom: 0;
+}
+.nit-ask-md p {
+  margin: 0 0 0.65em;
+}
+.nit-ask-md ul,
+.nit-ask-md ol {
+  margin: 0 0 0.65em;
+  padding-left: 1.35em;
+}
+.nit-ask-md li + li {
+  margin-top: 0.25em;
+}
+.nit-ask-md li > ul,
+.nit-ask-md li > ol {
+  margin: 0.25em 0 0;
+}
+.nit-ask-md ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.2em;
+}
+.nit-ask-md input[type="checkbox"] {
+  margin-right: 6px;
+  accent-color: var(--ask-accent-solid);
+}
+.nit-ask-md h1,
+.nit-ask-md h2,
+.nit-ask-md h3,
+.nit-ask-md h4,
+.nit-ask-md h5,
+.nit-ask-md h6 {
+  margin: 1em 0 0.45em;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ask-text);
+}
+.nit-ask-md h1,
+.nit-ask-md h2 {
+  font-size: 1.08rem;
+}
+.nit-ask-md strong {
+  font-weight: 700;
+  color: #fff;
+}
+.nit-ask-md a {
+  color: var(--ask-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nit-ask-md a:hover {
+  color: #d3ceff;
+}
+.nit-ask-md blockquote {
+  margin: 0 0 0.65em;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid rgba(122, 111, 240, 0.55);
+  color: var(--ask-text-2);
+}
+.nit-ask-md hr {
+  margin: 0.9em 0;
+  border: 0;
+  border-top: 1px solid var(--ask-border);
+  opacity: 1;
+}
+.nit-ask-md code {
+  padding: 0.12em 0.38em;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6e1ff;
+  font-size: 0.86em;
+}
+/* Code blocks wrap instead of scrolling sideways on a phone. */
+.nit-ask-md pre {
+  margin: 0 0 0.65em;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ask-border);
+  background: rgba(0, 0, 0, 0.32);
+  color: #e8e8e8;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.nit-ask-md pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* Tables scroll horizontally inside the message. */
+.nit-ask-table {
+  max-width: 100%;
+  margin: 0.35em 0 0.8em;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--ask-border);
+  border-radius: 12px;
+}
+.nit-ask-table table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  overflow-wrap: normal;
+}
+.nit-ask-table th,
+.nit-ask-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ask-border);
+  vertical-align: top;
+}
+.nit-ask-table th {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ask-text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nit-ask-table td {
+  max-width: 22em;
+}
+.nit-ask-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ---------- sources & actions ---------- */
+
+.nit-ask-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.nit-ask a.nit-ask-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface);
+  color: var(--ask-text-2);
+  font-size: 0.8rem;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.nit-ask a.nit-ask-source:hover {
+  background: var(--ask-surface-2);
+  color: var(--ask-text);
+}
+.nit-ask-source > svg {
+  flex: none;
+  color: var(--ask-accent-text);
+}
+.nit-ask-source > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.nit-ask-source > .nit-ask-source-ext {
+  color: var(--ask-text-3);
+  font-size: 0.7rem;
+}
+
+.nit-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 6px 0 0 -10px;
+}
+.nit-ask-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ask-text-3);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.nit-ask a.nit-ask-action {
+  color: var(--ask-text-3);
+  text-decoration: none;
+}
+.nit-ask .nit-ask-action:hover:not(:disabled) {
+  background: var(--ask-surface-2);
+  color: var(--ask-text);
+}
+.nit-ask .nit-ask-action.is-done {
+  color: #8fe092;
+}
+.nit-ask-action:disabled {
+  cursor: default;
+}
+.nit-ask-error .nit-ask-action,
+.nit-ask-banner .nit-ask-action {
+  color: var(--ask-text);
+}
+
+/* ---------- typing indicator ---------- */
+
+.nit-ask-typing-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ask-text-3);
+  font-size: 0.85rem;
+}
+.nit-ask-dots {
+  display: inline-flex;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface);
+}
+.nit-ask-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a79fff;
+  animation: nit-ask-bounce 1.2s infinite ease-in-out;
+}
+.nit-ask-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.nit-ask-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes nit-ask-bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* ---------- empty state & loading ---------- */
+
+.nit-ask-empty {
+  margin: auto 0;
+  padding: 20px 4px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.nit-ask-empty-logo {
+  width: 54px;
+  height: 54px;
+  border-radius: 17px;
+  background: var(--ask-accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  box-shadow: 0 10px 30px rgba(118, 75, 162, 0.35);
+}
+.nit-ask-empty-title {
+  margin: 14px 0 6px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ask-text);
+}
+.nit-ask-empty-text {
+  max-width: 30em;
+  margin: 0 0 18px;
+  color: var(--ask-text-2);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.nit-ask-suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 580px;
+}
+.nit-ask--popup .nit-ask-suggestions {
+  grid-template-columns: 1fr;
+}
+.nit-ask-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface);
+  color: var(--ask-text);
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.nit-ask-suggestion:hover {
+  background: var(--ask-surface-2);
+  border-color: rgba(122, 111, 240, 0.4);
+}
+.nit-ask-suggestion > svg {
+  flex: none;
+  color: var(--ask-accent-text);
+}
+
+.nit-ask-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.nit-ask-skeleton span {
+  display: block;
+  height: 14px;
+  width: 72%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
+  background-size: 200% 100%;
+  animation: nit-ask-shimmer 1.3s infinite linear;
+}
+.nit-ask-skeleton span.is-user {
+  align-self: flex-end;
+  width: 46%;
+  height: 34px;
+  border-radius: 16px;
+}
+.nit-ask-skeleton span.is-short {
+  width: 48%;
+}
+@keyframes nit-ask-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------- composer ---------- */
+
+.nit-ask-composer {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+/* The tab bar (or the keyboard) already covers the home-indicator area. */
+body.nit-has-tabbar .nit-ask--page .nit-ask-composer,
+.nit-ask-kb-open .nit-ask-composer {
+  padding-bottom: 10px;
+}
+.nit-ask--popup .nit-ask-composer {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--ask-border);
+}
+.nit-ask-input-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 5px 5px 5px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface-2);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.nit-ask-input-wrap:focus-within {
+  border-color: rgba(143, 134, 255, 0.6);
+  box-shadow: 0 0 0 3px rgba(122, 111, 240, 0.16);
+}
+.nit-ask-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 160px;
+  max-height: min(160px, 30vh);
+  max-height: min(160px, 30dvh);
+  padding: 8px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--ask-text);
+  line-height: 1.45;
+  overflow-y: auto;
+}
+.nit-ask-input::placeholder {
+  color: var(--ask-text-3);
+}
+.nit-ask-send {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ask-accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+.nit-ask-send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.nit-ask-send:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.35);
+  cursor: default;
+}
+.nit-ask-hint {
+  margin: 6px 4px 0;
+  color: var(--ask-text-3);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* Touch: 16px text stops iOS zooming into the box; larger targets. */
+@media (pointer: coarse) {
+  .nit-ask-input {
+    font-size: 16px;
+  }
+  .nit-ask-send {
+    width: 44px;
+    height: 44px;
+  }
+  .nit-ask-btn,
+  .nit-ask-icon-btn {
+    min-height: 42px;
+  }
+  .nit-ask-icon-btn {
+    width: 42px;
+  }
+  .nit-ask-action {
+    min-height: 40px;
+  }
+  .nit-ask a.nit-ask-source {
+    min-height: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .nit-ask-thread {
+    padding: 14px 12px 18px;
+  }
+  .nit-ask--page .nit-ask-head {
+    padding: 10px 12px 8px;
+  }
+  .nit-ask-composer {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .nit-ask-bubble {
+    max-width: 88%;
+  }
+  .nit-ask-btn-label {
+    display: none;
+  }
+  .nit-ask--page .nit-ask-head-actions .nit-ask-btn {
+    width: 42px;
+    padding: 0;
+  }
+}
+
+/* ---------- Notes v2 popup ---------- */
+
+.nit-chat-launcher {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 1300;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ask-accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(118, 75, 162, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.nit-chat-launcher:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(118, 75, 162, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.nit-chat-launcher.is-open {
+  background: #34343a;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.nit-ask-popup {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left, 0px));
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  z-index: 1300;
+  width: min(400px, calc(100vw - 40px));
+  height: min(640px, calc(100vh - 150px));
+  height: min(640px, calc(100dvh - 150px));
+  display: flex;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-pane);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  transform-origin: bottom left;
+  animation: nit-ask-pop 0.18s ease-out;
+}
+@keyframes nit-ask-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Phones use the Ask AI tab instead (the tab bar sets this class). Repeated here because the
+   launcher's own display rule would otherwise win over a plain class selector loaded earlier. */
+body.nit-has-tabbar .nit-chat-launcher,
+body.nit-has-tabbar .nit-ask-popup {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .nit-ask-popup {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    height: min(640px, calc(100vh - 140px));
+    height: min(640px, calc(100dvh - 140px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nit-ask-dots i,
+  .nit-ask-skeleton span,
+  .nit-ask-popup {
+    animation: none;
+  }
+  .nit-chat-launcher,
+  .nit-ask-send {
+    transition: none;
+  }
+}

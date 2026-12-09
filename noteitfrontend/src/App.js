@@ -13,7 +13,7 @@ import StockScreener from './pages/StockScreener';
 import ExpenseTracker from './pages/ExpenseTracker';
 import Portfolio from './pages/Portfolio';
 import NotesV2 from './pages/NotesV2';
-import NoteItChat from './pages/NoteItChat';
+import AskAI from './pages/AskAI';
 import McpLogin from './pages/McpLogin';
 import TradeBook from './pages/TradeBook';
 import ScreenerDashboard from './marketdesk/pages/ScreenerDashboard';
@@ -39,7 +39,7 @@ function App() {
         <Route path="/stock/screener" component={StockScreener} exact />
         <Route path="/expensetracker" component={ExpenseTracker} exact />
         <Route path="/stock/portfolio" component={Portfolio} exact />
-        <Route path="/genai" component={NoteItChat} exact />
+        <Route path="/genai" component={AskAI} exact />
         <Route path="/mcp-login" component={McpLogin} exact />
         <Route path="/tradebook" component={TradeBook} exact />
 
