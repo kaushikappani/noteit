@@ -10,7 +10,7 @@ export const notesTools = [
   {
     name: "get_notes",
     description:
-      "Get all non-archived notes for the logged-in user. Returns the first 150 characters of each note's content.",
+      "Get all non-archived notes for the logged-in user. Returns the first 150 characters of each note's content, its labels, and checklist progress ({ done, total }) when the note has a checklist.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -26,7 +26,7 @@ export const notesTools = [
   {
     name: "get_note",
     description:
-      "Get a single note by its ID. Optionally fetch an older version from history.",
+      "Get a single note by its ID (full content and labels). Optionally fetch an older version from history.",
     inputSchema: {
       type: "object",
       properties: {
@@ -52,6 +52,12 @@ export const notesTools = [
         title: { type: "string", description: "Note title" },
         content: { type: "string", description: "Note content (supports HTML)" },
         category: { type: "string", description: "Optional category/tag" },
+        labels: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional labels (up to 10, 30 characters each; duplicates ignoring case are dropped).",
+        },
       },
       required: ["title", "content"],
     },
@@ -59,7 +65,7 @@ export const notesTools = [
   {
     name: "update_note",
     description:
-      "Update an existing note. You can change title, content, category, color, and toggle archived/pinned status.",
+      "Update an existing note. You can change title, content, category, labels, color, and toggle archived/pinned status. Fields you leave out stay as they are.",
     inputSchema: {
       type: "object",
       properties: {
@@ -80,8 +86,15 @@ export const notesTools = [
           type: "boolean",
           description: "Pass true to toggle the archived state",
         },
+        labels: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Replace the note's labels with this list (up to 10, 30 characters each). Pass [] to remove all labels; leave out to keep them.",
+        },
       },
-      required: ["id", "title", "content"],
+      // Only the id is needed: the API keeps whatever isn't sent (e.g. a labels-only change).
+      required: ["id"],
     },
   },
   {
@@ -139,6 +152,8 @@ export async function handleNotesTool(name, args, api) {
           category: n.category,
           pinned: n.pinned,
           archived: n.archived,
+          labels: n.labels || [],
+          ...(n.checklist ? { checklist: n.checklist } : {}),
           preview: n.content,
           updatedAt: n.updatedAt,
         }));
@@ -149,29 +164,34 @@ export async function handleNotesTool(name, args, api) {
         const data = await api.request("GET", "/api/notes/archived");
         const notes = data.notes || [];
         if (notes.length === 0) return ok("No archived notes.");
-        return ok(notes.map((n) => ({ id: n._id, title: n.title, category: n.category, updatedAt: n.updatedAt })));
+        return ok(notes.map((n) => ({ id: n._id, title: n.title, category: n.category, labels: n.labels || [], updatedAt: n.updatedAt })));
       }
 
       case "get_shared_notes": {
         const data = await api.request("GET", "/api/notes/shared");
         const notes = data.notes || [];
         if (notes.length === 0) return ok("No notes shared with you.");
-        return ok(notes.map((n) => ({ id: n._id, title: n.title, category: n.category })));
+        return ok(notes.map((n) => ({ id: n._id, title: n.title, category: n.category, labels: n.labels || [] })));
       }
 
       case "get_note": {
         const history = args.history || "h0";
         const data = await api.request("GET", `/api/notes/${args.id}/${history}`);
+        // Notes saved before labels existed come back without the field: always give a list.
+        if (data && data.note && !Array.isArray(data.note.labels)) data.note.labels = [];
         return ok(data);
       }
 
       case "create_note": {
-        const data = await api.request("POST", "/api/notes/create", {
+        const body = {
           title: args.title,
           content: args.content,
           category: args.category || "",
-        });
-        return ok(`Note created with ID: ${data._id}\nTitle: ${data.title}`);
+        };
+        if (args.labels !== undefined) body.labels = args.labels;
+        const data = await api.request("POST", "/api/notes/create", body);
+        const labels = data.labels && data.labels.length ? `\nLabels: ${data.labels.join(", ")}` : "";
+        return ok(`Note created with ID: ${data._id}\nTitle: ${data.title}${labels}`);
       }
 
       case "update_note": {
@@ -182,11 +202,13 @@ export async function handleNotesTool(name, args, api) {
           color: args.color,
           pinned: args.pinned,
           archived: args.archived,
+          labels: args.labels,
         };
         // Remove undefined fields
         Object.keys(body).forEach((k) => body[k] === undefined && delete body[k]);
         const data = await api.request("PUT", `/api/notes/${args.id}`, body);
-        return ok(`Note updated: ${data.title}`);
+        const labels = args.labels !== undefined ? `\nLabels: ${(data.labels || []).join(", ") || "(none)"}` : "";
+        return ok(`Note updated: ${data.title}${labels}`);
       }
 
       case "delete_note": {

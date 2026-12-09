@@ -12,6 +12,7 @@ const {
 } = require("@google/generative-ai");
 
 const RedisCacheUtil  =  require('node-cache-util');
+const cheerio = require("cheerio");
 const { generateAiSummary } = require("../functions/generateAiSummary");
 
 const redisUrl = process.env.REDIS_URL;
@@ -33,6 +34,52 @@ const invalidateNoteLists = async (userId) => {
     ]);
 };
 
+const MAX_LABELS = 10;
+const MAX_LABEL_LENGTH = 30;
+
+/**
+ * Clean a labels payload: trimmed, inner whitespace collapsed, at most 30 characters each and
+ * 10 per note, empties dropped, and duplicates removed ignoring case (the first spelling wins).
+ * A comma-separated string is accepted too, for simple clients. Returns null for anything else
+ * (the routes answer 400).
+ */
+const normalizeLabels = (input) => {
+    const list = typeof input === "string" ? input.split(",") : input;
+    if (!Array.isArray(list)) return null;
+    const seen = new Set();
+    const labels = [];
+    for (const raw of list) {
+        if (typeof raw !== "string") continue;
+        const label = raw.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH).trim();
+        const key = label.toLowerCase();
+        if (!label || seen.has(key)) continue;
+        seen.add(key);
+        labels.push(label);
+        if (labels.length === MAX_LABELS) break;
+    }
+    return labels;
+};
+
+const sameLabels = (a = [], b = []) => a.length === b.length && a.every((label, i) => label === b[i]);
+
+/**
+ * Checklist progress of note HTML — { done, total } over the items of the checklists Notes v2
+ * writes (<ul class="nv2-checklist"><li data-checked="true|false">). Counted here because the
+ * list endpoint only sends the first 150 characters of the content. undefined (so the key is
+ * left out of the JSON) when the note has no checklist.
+ */
+const checklistProgress = (html) => {
+    if (!html || html.indexOf("nv2-checklist") === -1) return undefined;
+    try {
+        const $ = cheerio.load(html, null, false);
+        const items = $("ul.nv2-checklist > li");
+        if (!items.length) return undefined;
+        return { done: items.filter('[data-checked="true"]').length, total: items.length };
+    } catch (e) {
+        return undefined;
+    }
+};
+
 router.route("/").get(
     protect,redisCacheUtil.cache(),
     asyncHandler(async (req, res) => {
@@ -50,6 +97,7 @@ router.route("/").get(
             const modifiedNotes = notes.map(note => ({
                 ...note.toObject(),
                 content: note.content.substring(0, 150),
+                checklist: checklistProgress(note.content),
                 view: true,
                 edit: true,
                 user : ""
@@ -80,6 +128,7 @@ router.route("/archived").get(
         user._id = null;
         const modifiedNotes = notes.map((note) => ({
             ...note.toObject(),
+            checklist: checklistProgress(note.content),
             view: true,
             edit: true,
         }));
@@ -91,12 +140,16 @@ router.route("/create").post(
     protect,
     asyncHandler(async (req, res) => {
         const { title, content, category } = req.body;
+        const labels = req.body.labels == null ? [] : normalizeLabels(req.body.labels);
         if (!content || !title) {
             res.status(400);
             throw new Error("Please fill all the required feilds");
+        } else if (labels === null) {
+            res.status(400);
+            throw new Error("Labels must be a list of text");
         } else {
             if (req.user.verified === true) {
-                const note = new Note({ user: req.user._id, title, category, content });
+                const note = new Note({ user: req.user._id, title, category, content, labels });
                 const createdNote = await note.save();
                 createdNote.user = null;
                 await invalidateNoteLists(req.user._id);
@@ -225,6 +278,7 @@ router.route("/shared").get(protect, asyncHandler(async (req, res) => {
 
     const modifiedNotes = notes.map((note) => ({
         ...note.toObject(),
+        checklist: checklistProgress(note.content),
         view: true,
         edit: false,
     }));
@@ -243,7 +297,16 @@ router.route("/:id").put(
                 res.status(401);
                 throw new Error("You cannot edit other notes");
             }
-            if (note.content === content && note.title === title && note.category == category) {
+            // Labels are optional: left out (or null), they stay as they are; [] removes them all.
+            const labels = req.body.labels == null ? undefined : normalizeLabels(req.body.labels);
+            if (labels === null) {
+                res.status(400);
+                throw new Error("Labels must be a list of text");
+            }
+            const labelsChanged = labels !== undefined && !sameLabels(note.labels, labels);
+            // A labels change sent along with unchanged text is still a change. It never makes a
+            // history version: only a real content change below does.
+            if (note.content === content && note.title === title && note.category == category && !labelsChanged) {
                 res.status(304);
                 throw new Error("No Changes in note");
             } else if (content !== undefined && content !== null && note.content != content) {
@@ -263,6 +326,7 @@ router.route("/:id").put(
             note.title = title || note.title;
             note.content = content || note.content;
             note.category = category || note.category;
+            if (labelsChanged) note.labels = labels;
             if (archived) {
                 note.archived = !note.archived;
             }

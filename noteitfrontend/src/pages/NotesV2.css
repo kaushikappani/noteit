@@ -68,6 +68,8 @@
 .nv2-sheet-btn,
 .nv2-sheet-close,
 .nv2-linked-x,
+.nv2-label-x,
+.nv2-label-add,
 .nv2-toast-action {
   font: inherit;
   color: inherit;
@@ -93,6 +95,8 @@
 .nv2-time-chip:focus-visible,
 .nv2-sheet-btn:focus-visible,
 .nv2-sheet-close:focus-visible,
+.nv2-label-x:focus-visible,
+.nv2-label-add:focus-visible,
 .nv2-search-clear:focus-visible {
   outline: 2px solid #8f86ff;
   outline-offset: 2px;
@@ -503,6 +507,59 @@
   background: var(--nv2-surface-2);
   color: var(--nv2-text-2);
 }
+.nv2-card-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--nv2-text-2);
+}
+.nv2-card-check.done {
+  color: var(--nv2-good);
+}
+.nv2-card.colored .nv2-card-check {
+  color: rgba(255, 255, 255, 0.8);
+}
+.nv2-card.colored .nv2-card-check.done {
+  color: #b6f0b8;
+}
+
+/* label chips on a card: one row; long labels shrink with an ellipsis rather than wrapping */
+.nv2-card-labels {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+  margin: 8px 0 0;
+  overflow: hidden;
+}
+.nv2-card-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--nv2-border);
+  background: var(--nv2-surface-2);
+  color: var(--nv2-text-2);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv2-card-label.more {
+  flex: none;
+  max-width: none;
+}
+.nv2-card.colored .nv2-card-label {
+  background: rgba(0, 0, 0, 0.22);
+  border-color: transparent;
+  color: rgba(255, 255, 255, 0.86);
+}
 
 .nv2-card-actions {
   display: flex;
@@ -741,6 +798,160 @@
   background: rgba(122, 111, 240, 0.26);
 }
 
+/* the open note's labels (LabelEditor) */
+.nv2-labels {
+  position: relative;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.nv2-label-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.nv2-label-chips > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.nv2-label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 3px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--nv2-border);
+  background: var(--nv2-surface-2);
+  color: var(--nv2-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.nv2-label-chip.static {
+  padding-right: 12px;
+}
+.nv2-label-chip-icon {
+  flex: none;
+  font-size: 0.78rem;
+  color: var(--nv2-accent-text);
+}
+.nv2-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv2-label-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--nv2-text-2);
+  font-size: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.nv2-label-x:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.nv2-label-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: var(--nv2-text-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nv2-label-add:hover:not(:disabled) {
+  color: var(--nv2-text);
+  border-color: rgba(255, 255, 255, 0.4);
+  background: var(--nv2-surface);
+}
+.nv2-label-add:disabled,
+.nv2-label-x:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.nv2-label-full {
+  font-size: 0.78rem;
+  color: var(--nv2-text-3);
+}
+.nv2-label-entry {
+  margin-top: 8px;
+}
+.nv2-label-input {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--nv2-accent-solid);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--nv2-text);
+  font: inherit;
+  font-size: 16px; /* ≥ 16px: no zoom on focus (iOS) */
+  outline: none;
+}
+.nv2-label-input::placeholder {
+  color: var(--nv2-text-3);
+}
+.nv2-label-options {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.nv2-label-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--nv2-border);
+  background: var(--nv2-surface);
+  color: var(--nv2-text-2);
+  font-size: 0.84rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv2-label-option svg {
+  flex: none;
+  color: var(--nv2-accent-text);
+}
+.nv2-label-option:hover,
+.nv2-label-option.active {
+  background: var(--nv2-accent-tint);
+  border-color: rgba(122, 111, 240, 0.45);
+  color: #fff;
+}
+.nv2-label-option.new {
+  border-style: dashed;
+}
+
 .nv2-banner {
   display: flex;
   align-items: center;
@@ -880,6 +1091,56 @@
 }
 .nv2 .nv2-editor.read-only .sun-editor-editable {
   padding-top: 6px;
+}
+
+/* Checklists (components/notesv2/checklistPlugin.js): <ul class="nv2-checklist"><li data-checked>.
+   The checkbox is drawn in the item's left padding; the plugin treats a click / tap there as a
+   toggle, so keep the padding and the box in step with checkboxAt() (padding ≈ the tap area).
+   Also styled in version-history previews; elsewhere the markup is a plain bullet list. */
+.nv2 .nv2-editor .sun-editor-editable ul.nv2-checklist,
+.nv2-history-preview ul.nv2-checklist {
+  list-style: none;
+  padding-inline-start: 2px;
+}
+.nv2 .nv2-editor .sun-editor-editable ul.nv2-checklist > li,
+.nv2-history-preview ul.nv2-checklist > li {
+  position: relative;
+  list-style: none;
+  padding-inline-start: 34px;
+  min-height: 1.6em;
+}
+.nv2 .nv2-editor .sun-editor-editable ul.nv2-checklist > li::before,
+.nv2-history-preview ul.nv2-checklist > li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: calc(0.8em - 10px); /* centred on the first line (line-height 1.6) */
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  background: transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.nv2 .nv2-editor:not(.read-only) .sun-editor-editable ul.nv2-checklist > li::before {
+  cursor: pointer;
+}
+.nv2 .nv2-editor:not(.read-only) .sun-editor-editable ul.nv2-checklist > li[data-checked="false"]:hover::before {
+  border-color: #9d95ff;
+}
+.nv2 .nv2-editor .sun-editor-editable ul.nv2-checklist > li[data-checked="true"]::before,
+.nv2-history-preview ul.nv2-checklist > li[data-checked="true"]::before {
+  border-color: transparent;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E")
+      center / 14px 14px no-repeat,
+    linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+.nv2 .nv2-editor .sun-editor-editable ul.nv2-checklist > li[data-checked="true"],
+.nv2-history-preview ul.nv2-checklist > li[data-checked="true"] {
+  color: var(--nv2-text-3);
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
 }
 
 /* ---------- reminders view ---------- */
@@ -1245,6 +1506,20 @@
 .nv2-wide .nv2-reminders .nv2-pane-head {
   padding-bottom: 12px;
 }
+.nv2-rail-labels .nv2-nav {
+  margin-top: 0;
+}
+/* ≥ 1200px the rail lists the labels; the list pane's chip row is for the icons-only rail */
+.nv2-wide .nv2-label-row.in-pane .nv2-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+}
+@media (min-width: 1200px) {
+  .nv2-wide .nv2-label-row.in-pane {
+    display: none;
+  }
+}
 
 .nv2-wide .nv2-detail-pane {
   overflow: hidden;
@@ -1335,6 +1610,10 @@
   .nv2-wide .nv2-rail-section .nv2-color-filter {
     justify-content: center;
   }
+  /* label names don't fit an icons-only rail: the list pane shows them as chips instead */
+  .nv2-wide .nv2-rail-labels {
+    display: none;
+  }
   .nv2-wide .nv2-doc {
     --nv2-doc-pad: 22px;
     padding: var(--nv2-doc-pad) 22px 80px;
@@ -1414,6 +1693,25 @@
 .nv2-chip-count {
   font-size: 0.75rem;
   opacity: 0.75;
+}
+
+/* label filter chip row (phones; desktop while the rail is icons-only) */
+.nv2-label-filter {
+  max-width: 220px;
+  padding: 0 14px;
+}
+.nv2-label-filter svg {
+  flex: none;
+  font-size: 0.85em;
+  color: var(--nv2-accent-text);
+}
+.nv2-label-filter.active svg {
+  color: #fff;
+}
+.nv2-label-filter-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (min-width: 600px) and (max-width: 899.98px) {
@@ -1496,6 +1794,28 @@
 .notesv2-compact .nv2-bell-chip {
   min-height: 44px;
 }
+/* labels on a phone: finger-sized chips, remove buttons and suggestions */
+.notesv2-compact .nv2-label-chip {
+  min-height: 40px;
+  padding-left: 12px;
+}
+.notesv2-compact .nv2-label-chip.static {
+  padding-right: 12px;
+}
+.notesv2-compact .nv2-label-x {
+  width: 36px;
+  height: 36px;
+  font-size: 0.75rem;
+}
+.notesv2-compact .nv2-label-add,
+.notesv2-compact .nv2-label-option {
+  min-height: 44px;
+  padding: 0 16px;
+}
+.notesv2-compact .nv2-label-input {
+  max-width: none;
+  min-height: 48px;
+}
 .notesv2-compact .nv2-editor .sun-editor .se-toolbar {
   top: var(--notesv2-nav-h, 0px);
 }
@@ -1525,8 +1845,15 @@
   .nv2-btn,
   .nv2-nav-item,
   .nv2-note-chip,
-  .nv2-bell-chip {
+  .nv2-bell-chip,
+  .nv2-label-add,
+  .nv2-label-option,
+  .nv2-wide .nv2-label-row.in-pane .nv2-chip {
     min-height: 44px;
+  }
+  .nv2-label-x {
+    width: 36px;
+    height: 36px;
   }
 }
 

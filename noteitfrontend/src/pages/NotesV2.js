@@ -3,7 +3,7 @@ import { useHistory, useLocation } from "react-router-dom";
 import axios from "axios";
 import { useMediaQuery, useTheme } from "@mui/material";
 import Snackbar from "@mui/material/Snackbar";
-import { Archive, Bell, Journals, PencilSquare, People, PinAngle, Plus, Search, XLg } from "react-bootstrap-icons";
+import { Archive, Bell, Journals, PencilSquare, People, PinAngle, Plus, Search, Tag, XLg } from "react-bootstrap-icons";
 import Header from "../components/Header";
 import NotesV2LeftCard from "../components/NotesV2LeftCard";
 import NotesV2Detailed from "../components/NotesV2Detailed";
@@ -15,12 +15,17 @@ import usePushSubscription from "../hooks/usePushSubscription";
 import {
     NOTE_COLORS,
     byEdited,
+    checklistProgress,
+    collectLabels,
     deriveTitle,
     errorMessage,
+    hasLabel,
     hasText,
     isDefaultColor,
     matchesQuery,
+    noteLabels,
     noteTitle,
+    sameLabel,
 } from "../components/notesv2/noteUtils";
 import { formatWhen, remindersByNote } from "../components/notesv2/reminderUtils";
 import ChatPage from "./NoteItChat";
@@ -48,7 +53,16 @@ const EMPTY = {
     shared: { title: "Nothing shared with you yet", text: "When someone shares a note with you, it shows up here." },
 };
 
+// The empty list under an active label filter, per view.
+const EMPTY_LABEL = {
+    all: "No note has this label yet. Add it from a note's label row.",
+    pinned: "No pinned note has this label.",
+    archived: "No archived note has this label.",
+    shared: "No note shared with you has this label.",
+};
+
 const sameColor = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+const sameList = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
 const sortByDate = (list) => [...list].sort((a, b) => new Date(a.date) - new Date(b.date));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -81,6 +95,7 @@ const NotesV2 = () => {
     const [past, setPast] = useState({ items: [], loading: false, error: null, loaded: false });
     const [view, setView] = useState("all");
     const [colorFilter, setColorFilter] = useState(null);
+    const [labelFilter, setLabelFilter] = useState(null);
     const [query, setQuery] = useState("");
     const [now, setNow] = useState(() => new Date());
     const [toast, setToast] = useState(null);
@@ -110,6 +125,8 @@ const NotesV2 = () => {
     const saveTimer = useRef(null);
     const saveChain = useRef(Promise.resolve());
     const persisting = useRef(new Set()); // note ids with a save on the way
+    const labelSaves = useRef({}); // note id -> { seq, pending, confirmed, chain } (label saves, one at a time)
+    const draftLabels = useRef({}); // open-note key -> labels of a note not created yet (sent with the create)
     const failedSave = useRef(null);
     const pendingLink = useRef(null); // ?note= waiting for the lists to load
     const lastNotesView = useRef("all");
@@ -182,12 +199,18 @@ const NotesV2 = () => {
             const { data } = await axios.get("/api/notes", config);
             if (!mounted.current) return;
             const fresh = (data.modifiedNotes || []);
-            // Keep what's typed in a note that is still being saved.
+            // Keep what's typed in a note that is still being saved, and labels still being saved.
             const pendingId = pendingSave.current && serverIds.current[pendingSave.current.key];
             const dirty = (id) => persisting.current.has(id) || id === pendingId;
+            const labelsDirty = (id) => !!labelSaves.current[id] && labelSaves.current[id].pending > 0;
             setNotes((prev) => {
-                const local = Object.fromEntries(prev.filter((n) => dirty(n._id)).map((n) => [n._id, n]));
-                return fresh.map((n) => (local[n._id] ? { ...n, title: local[n._id].title, content: local[n._id].content } : n));
+                const local = Object.fromEntries(prev.filter((n) => dirty(n._id) || labelsDirty(n._id)).map((n) => [n._id, n]));
+                return fresh.map((n) => {
+                    const mine = local[n._id];
+                    if (!mine) return n;
+                    const text = dirty(n._id) ? { title: mine.title, content: mine.content, checklist: mine.checklist } : null;
+                    return { ...n, ...text, ...(labelsDirty(n._id) ? { labels: mine.labels } : null) };
+                });
             });
             setNotesState({ loading: false, error: null, loaded: true });
         } catch (e) {
@@ -300,9 +323,10 @@ const NotesV2 = () => {
     }, [fetchReminders]);
 
     // ---------------------------------------------------------------- saving
-    const setSave = (key, status, error = null) => {
+    // extra.offline: the service worker queued the edit (no network); it syncs when back online.
+    const setSave = (key, status, error = null, extra = {}) => {
         if (!mounted.current) return;
-        setSaveInfo((s) => ({ ...s, [key]: { status, error } }));
+        setSaveInfo((s) => ({ ...s, [key]: { status, error, ...extra } }));
     };
 
     const updateNoteEverywhere = (id, patch) => {
@@ -328,20 +352,32 @@ const NotesV2 = () => {
         const content = snap.content || "<p><br></p>";
         setSave(key, "saving");
         if (id) persisting.current.add(id);
+        let queued = false;
         try {
             if (!id) {
-                const { data } = await axios.post("/api/notes/create", { title, content }, config);
+                const labels = draftLabels.current[key] || [];
+                const body = labels.length ? { title, content, labels } : { title, content };
+                const { data } = await axios.post("/api/notes/create", body, config);
                 id = data._id;
                 serverIds.current[key] = id;
+                const created = noteLabels(data);
                 if (mounted.current) {
-                    setNotes((list) => [{ ...data, content, view: true, edit: true, user: "" }, ...list.filter((n) => n._id !== id)]);
+                    setNotes((list) => [
+                        { ...data, content, checklist: checklistProgress(content), view: true, edit: true, user: "" },
+                        ...list.filter((n) => n._id !== id),
+                    ]);
                     setOpenNote((o) => (o && o.key === key ? { ...o, _id: id } : o));
                 }
+                // Labels changed while the note was being created: save them now that it exists.
+                const latest = draftLabels.current[key];
+                delete draftLabels.current[key];
+                if (latest && !sameList(latest, created)) saveLabels(id, latest, created);
             } else {
                 let updatedAt = new Date().toISOString();
                 try {
                     const { data } = await axios.put(`/api/notes/${id}`, { title, content }, config);
                     if (data && data.updatedAt) updatedAt = data.updatedAt;
+                    queued = !!(data && data.queued);
                 } catch (e) {
                     if (!(e.response && e.response.status === 304)) throw e; // 304: nothing changed
                 }
@@ -349,7 +385,7 @@ const NotesV2 = () => {
             }
             lastSaved.current[key] = { title: snap.title, content: snap.content, saved: true };
             failedSave.current = null;
-            setSave(key, "saved");
+            setSave(key, "saved", null, { offline: queued });
         } catch (e) {
             failedSave.current = snap;
             setSave(key, "error", errorMessage(e, "Couldn't save"));
@@ -396,9 +432,51 @@ const NotesV2 = () => {
         const id = serverIds.current[key];
         if (id) {
             // The list shows the change straight away; the save follows after a pause in typing.
-            updateNoteEverywhere(id, { title: title.trim() || deriveTitle(content) || "Untitled", content });
+            // The list now holds the full text, so checklist progress is counted here.
+            updateNoteEverywhere(id, {
+                title: title.trim() || deriveTitle(content) || "Untitled",
+                content,
+                checklist: checklistProgress(content),
+            });
         }
         queueSave({ key, title, content });
+    };
+
+    /**
+     * Save a note's labels: shown at once, sent one request at a time per note (so the server
+     * applies them in order); only the latest change's answer is applied, so a slow earlier one
+     * can't undo a newer change. A failure goes back to the last labels the server accepted.
+     */
+    const saveLabels = (id, labels, before) => {
+        const entry = labelSaves.current[id] || (labelSaves.current[id] = { seq: 0, pending: 0, confirmed: before, chain: Promise.resolve() });
+        const seq = ++entry.seq;
+        entry.pending += 1;
+        updateNoteEverywhere(id, { labels });
+        entry.chain = entry.chain.then(async () => {
+            try {
+                const { data } = await axios.put(`/api/notes/${id}`, { labels }, config);
+                entry.confirmed = noteLabels(data);
+                if (seq === entry.seq && mounted.current) updateNoteEverywhere(id, { labels: entry.confirmed, updatedAt: data.updatedAt });
+            } catch (e) {
+                if (seq === entry.seq && mounted.current) {
+                    updateNoteEverywhere(id, { labels: entry.confirmed });
+                    showError(e, "Couldn't save the labels.");
+                }
+            } finally {
+                entry.pending -= 1;
+            }
+        });
+    };
+
+    const setNoteLabels = (meta, labels) => {
+        const id = meta._id || serverIds.current[meta.key];
+        if (id) {
+            saveLabels(id, labels, noteLabels(findLoaded(id) || meta));
+            return;
+        }
+        // Not created yet (nothing typed): keep them for the create.
+        draftLabels.current[meta.key] = labels;
+        setOpenNote((o) => (o && o.key === meta.key ? { ...o, labels } : o));
     };
 
     const handleLoaded = (key, { title, content }) => {
@@ -432,6 +510,7 @@ const NotesV2 = () => {
             archived: !!n.archived,
             edit: n.edit !== false,
             updatedAt: n.updatedAt,
+            labels: noteLabels(n),
         });
         openDetail();
     };
@@ -471,7 +550,7 @@ const NotesV2 = () => {
             }
             const inArchive = archivedItems.find((n) => n._id === id);
             const n = data.note || {};
-            openNoteObject(inArchive || { _id: n._id || id, title: n.title, updatedAt: n.updatedAt, edit: n.edit !== false });
+            openNoteObject(inArchive || { _id: n._id || id, title: n.title, updatedAt: n.updatedAt, edit: n.edit !== false, labels: n.labels });
         } catch (e) {
             showToast({ message: "That note isn't available any more.", type: "error" });
         } finally {
@@ -671,10 +750,20 @@ const NotesV2 = () => {
             archived: archived.items.some((n) => n._id === id) || (!notes.some((n) => n._id === id) && openNote.archived),
             updatedAt: live.updatedAt || openNote.updatedAt,
             edit: live.edit !== false,
+            labels: noteLabels(live),
         };
     }, [openNote, notes, archived.items, shared.items]);
 
     const openId = openMeta && openMeta._id;
+
+    // The user's own labels (shared notes carry their owner's), with how many notes have each.
+    const allLabels = useMemo(() => collectLabels(notes, archived.items), [notes, archived.items]);
+    const labelNames = useMemo(() => allLabels.map((l) => l.label), [allLabels]);
+
+    useEffect(() => {
+        // The last note with the filtered label lost it (or was deleted): show everything again.
+        if (labelFilter && !allLabels.some((l) => sameLabel(l.label, labelFilter))) setLabelFilter(null);
+    }, [allLabels, labelFilter]);
 
     const usedColors = useMemo(
         () => NOTE_COLORS.filter((c) => !isDefaultColor(c.code) && notes.some((n) => sameColor(n.color, c.code))),
@@ -697,9 +786,11 @@ const NotesV2 = () => {
     const listState = view === "archived" ? archived : view === "shared" ? shared : notesState;
     const source = view === "archived" ? archived.items : view === "shared" ? shared.items : notes;
     const colorApplies = colorFilter && (view === "all" || view === "pinned");
-    const visible = source
-        .filter((n) => view !== "pinned" || n.pinned)
+    const labelApplies = !!labelFilter && !!noteView;
+    const inView = source.filter((n) => view !== "pinned" || n.pinned);
+    const visible = inView
         .filter((n) => !colorApplies || sameColor(n.color, colorFilter))
+        .filter((n) => !labelApplies || hasLabel(n, labelFilter))
         .filter((n) => matchesQuery(n, query.trim()))
         .sort(byEdited);
     const sections =
@@ -714,6 +805,18 @@ const NotesV2 = () => {
         setView(v);
         if (NOTE_VIEWS.includes(v)) lastNotesView.current = v;
         if (v === "reminders" || v === "archived" || v === "shared") setColorFilter(null);
+    };
+
+    /** Filter by a label (again: off). It narrows whichever notes view is showing. */
+    const toggleLabelFilter = (label) => {
+        const off = sameLabel(labelFilter, label) && !!noteView;
+        setLabelFilter(off ? null : label);
+        if (!noteView) selectView(lastNotesView.current); // from Reminders: back to the notes
+    };
+
+    const clearFilters = () => {
+        setColorFilter(null);
+        setLabelFilter(null);
     };
 
     const inlineActions = isCompact || noHover;
@@ -764,12 +867,20 @@ const NotesV2 = () => {
         }
         if (!visible.length) {
             const searching = query.trim();
+            const labelled = labelApplies ? `labelled “${labelFilter}” ` : "";
             const empty = searching
-                ? { title: "No matching notes", text: `Nothing ${view === "all" ? "" : `in ${VIEWS[view].label} `}matches “${searching}”.` }
+                ? { title: "No matching notes", text: `Nothing ${view === "all" ? "" : `in ${VIEWS[view].label} `}${labelled}matches “${searching}”.` }
                 : colorApplies
-                    ? { title: "No notes in this colour", text: "Pick another colour, or clear the filter." }
-                    : EMPTY[view];
-            const Icon = searching ? Search : VIEWS[view].icon;
+                    ? {
+                          title: "No notes in this colour",
+                          text: labelApplies
+                              ? `No note ${labelled}has this colour. Pick another, or clear the filters.`
+                              : "Pick another colour, or clear the filter.",
+                      }
+                    : labelApplies
+                        ? { title: `Nothing labelled “${labelFilter}”`, text: EMPTY_LABEL[view] }
+                        : EMPTY[view];
+            const Icon = searching ? Search : labelApplies && !colorApplies ? Tag : VIEWS[view].icon;
             return (
                 <div className="nv2-empty">
                     <div className="nv2-empty-art" aria-hidden="true">
@@ -781,9 +892,9 @@ const NotesV2 = () => {
                         <button type="button" className="nv2-btn" onClick={() => setQuery("")}>
                             Clear search
                         </button>
-                    ) : colorApplies ? (
-                        <button type="button" className="nv2-btn" onClick={() => setColorFilter(null)}>
-                            Clear filter
+                    ) : colorApplies || labelApplies ? (
+                        <button type="button" className="nv2-btn" onClick={clearFilters}>
+                            {colorApplies && labelApplies ? "Clear filters" : "Clear filter"}
                         </button>
                     ) : (
                         (view === "all" || view === "pinned") &&
@@ -826,6 +937,29 @@ const NotesV2 = () => {
                             onClick={() => setColorFilter(active ? null : c.code)}
                         >
                             <span style={{ backgroundColor: c.code }} />
+                        </button>
+                    );
+                })}
+            </div>
+        );
+
+    /** Label filter as a scrolling chip row: phones, and the narrow (icons-only) rail on desktop. */
+    const labelChips = (extraClass = "") =>
+        allLabels.length > 0 && (
+            <div className={`nv2-chips nv2-label-row ${extraClass}`} role="group" aria-label="Filter by label">
+                {allLabels.map(({ label }) => {
+                    const active = labelApplies && sameLabel(labelFilter, label);
+                    return (
+                        <button
+                            key={label.toLowerCase()}
+                            type="button"
+                            className={`nv2-chip nv2-label-filter ${active ? "active" : ""}`}
+                            aria-pressed={active}
+                            title={label}
+                            onClick={() => toggleLabelFilter(label)}
+                        >
+                            <Tag aria-hidden="true" />
+                            <span className="nv2-label-filter-text">{label}</span>
                         </button>
                     );
                 })}
@@ -911,9 +1045,9 @@ const NotesV2 = () => {
                                 <p className="nv2-pane-sub">
                                     {listState.loading && !source.length
                                         ? "Loading…"
-                                        : query.trim() || colorApplies
-                                            ? `${plural(visible.length, "note")} found`
-                                            : plural(source.filter((n) => view !== "pinned" || n.pinned).length, "note")}
+                                        : query.trim() || colorApplies || labelApplies
+                                            ? `${plural(visible.length, "note")} ${labelApplies ? `labelled “${labelFilter}”` : "found"}`
+                                            : plural(inView.length, "note")}
                                 </p>
                             </div>
                             {(view === "all" || view === "pinned") && (
@@ -941,6 +1075,8 @@ const NotesV2 = () => {
                             {colorDots("in-chips")}
                         </div>
                     )}
+                    {/* wide: shown only while the rail is icons-only (CSS), where its label list isn't */}
+                    {labelChips(isCompact ? "" : "in-pane")}
                     {listState.error && source.length > 0 && (
                         <div className="nv2-error" role="alert">
                             <span>{listState.error}</span>
@@ -971,8 +1107,12 @@ const NotesV2 = () => {
                     flushSave={flushSave}
                     onServerContent={({ title, content }) => {
                         lastSaved.current[openMeta.key] = { title, content, saved: true };
-                        if (openMeta._id) updateNoteEverywhere(openMeta._id, { content, updatedAt: new Date().toISOString() });
+                        if (openMeta._id) {
+                            updateNoteEverywhere(openMeta._id, { content, checklist: checklistProgress(content), updatedAt: new Date().toISOString() });
+                        }
                     }}
+                    allLabels={labelNames}
+                    onLabels={(labels) => setNoteLabels(openMeta, labels)}
                     reminders={(openMeta._id && byNote[openMeta._id]) || []}
                     onRemind={() => openReminderSheet({ note: { _id: openMeta._id, title: openMeta.title } })}
                     onEditReminder={(r) => openReminderSheet({ reminder: r, note: { _id: openMeta._id, title: openMeta.title } })}
@@ -1042,6 +1182,32 @@ const NotesV2 = () => {
                                 );
                             })}
                         </ul>
+                        {allLabels.length > 0 && (
+                            <div className="nv2-rail-section nv2-rail-labels">
+                                <p className="nv2-rail-heading nv2-rail-label">Labels</p>
+                                <ul className="nv2-nav" aria-label="Filter by label">
+                                    {allLabels.map(({ label }) => {
+                                        const active = labelApplies && sameLabel(labelFilter, label);
+                                        const count = inView.filter((n) => hasLabel(n, label)).length;
+                                        return (
+                                            <li key={label.toLowerCase()}>
+                                                <button
+                                                    type="button"
+                                                    className={`nv2-nav-item ${active ? "active" : ""}`}
+                                                    aria-pressed={active}
+                                                    title={label}
+                                                    onClick={() => toggleLabelFilter(label)}
+                                                >
+                                                    <Tag aria-hidden="true" className="nv2-nav-icon" />
+                                                    <span className="nv2-rail-label">{label}</span>
+                                                    {noteView && count > 0 && <span className="nv2-nav-count">{count}</span>}
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        )}
                         {usedColors.length > 0 && noteView && (view === "all" || view === "pinned") && (
                             <div className="nv2-rail-section">
                                 <p className="nv2-rail-heading nv2-rail-label">Colours</p>

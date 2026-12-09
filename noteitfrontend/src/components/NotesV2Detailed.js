@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import axios from "axios";
 import SunEditor from "suneditor-react";
+import sunEditorPlugins from "suneditor/src/plugins";
 import "suneditor/dist/css/suneditor.min.css";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
@@ -26,14 +27,20 @@ import GeminiLogo from "./GeminiLogo";
 import ColorPopover from "./notesv2/ColorPopover";
 import ShareSheet from "./notesv2/ShareSheet";
 import HistorySheet from "./notesv2/HistorySheet";
-import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor } from "./notesv2/noteUtils";
+import LabelEditor from "./notesv2/LabelEditor";
+import checklistPlugin, { checklistEditorOptions } from "./notesv2/checklistPlugin";
+import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor, noteLabels } from "./notesv2/noteUtils";
 import { formatWhen } from "./notesv2/reminderUtils";
 
 const editorOptions = {
+    // Passing plugins replaces suneditor-react's default (all of SunEditor's), so list them all.
+    plugins: { ...sunEditorPlugins, checklist: checklistPlugin },
+    // Keeps the checklist class / data-checked when SunEditor cleans the HTML it saves.
+    ...checklistEditorOptions,
     buttonList: [
         ["bold", "underline", "italic", "fontSize"],
         ["fontColor", "hiliteColor"],
-        ["align", "horizontalRule", "list"],
+        ["align", "horizontalRule", "list", "checklist"],
         ["table", "link"],
     ],
     fontSize: [12, 13, 14, 16, 18, 20],
@@ -72,7 +79,7 @@ const SaveStatus = ({ save, onRetry }) => {
     if (save.status === "saved") {
         return (
             <span className="nv2-save saved" aria-live="polite">
-                <CheckLg aria-hidden="true" /> Saved
+                <CheckLg aria-hidden="true" /> {save.offline ? "Saved offline" : "Saved"}
             </span>
         );
     }
@@ -92,8 +99,8 @@ const SaveStatus = ({ save, onRetry }) => {
 /**
  * The open note: title, actions, the note's reminders and the SunEditor. The page keys this
  * component by the opened note, so it mounts once per opening; it loads the full text itself
- * (the list API truncates content) and reports edits with onEdit({ title, content }) — the page
- * owns saving.
+ * (the list API truncates content) and reports edits with onEdit({ title, content }) and label
+ * changes with onLabels(labels) — the page owns saving.
  */
 const NotesV2Detailed = ({
     note,
@@ -105,6 +112,8 @@ const NotesV2Detailed = ({
     onLoaded,
     flushSave,
     onServerContent,
+    allLabels = [],
+    onLabels,
     reminders = [],
     onRemind,
     onEditReminder,
@@ -438,6 +447,14 @@ const NotesV2Detailed = ({
                             if (inst && inst.core) inst.core.focus();
                         }
                     }}
+                />
+
+                <LabelEditor
+                    labels={noteLabels(note)}
+                    suggestions={allLabels}
+                    onChange={(labels) => onLabels(labels)}
+                    readOnly={readOnly}
+                    disabled={loadState === "error"}
                 />
 
                 {reminders.length > 0 && (

@@ -82,8 +82,60 @@ export const matchesQuery = (note, query) => {
     return (
         (note.title || "").toLowerCase().includes(q) ||
         plainText(note.content).toLowerCase().includes(q) ||
-        (note.category || "").toLowerCase().includes(q)
+        (note.category || "").toLowerCase().includes(q) ||
+        noteLabels(note).some((l) => l.toLowerCase().includes(q))
     );
+};
+
+// ---- labels (the server applies the same rules: routes/notes.js normalizeLabels)
+
+export const MAX_LABELS = 10;
+export const MAX_LABEL_LENGTH = 30;
+
+export const noteLabels = (note) => (note && Array.isArray(note.labels) ? note.labels : []);
+
+/** A label as the server will store it: whitespace collapsed, trimmed, at most 30 characters. */
+export const cleanLabel = (raw) => String(raw || "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH).trim();
+
+export const sameLabel = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+
+export const hasLabel = (note, label) => noteLabels(note).some((l) => sameLabel(l, label));
+
+/**
+ * The labels used across notes, A–Z, each with how many of the notes carry it. Labels that differ
+ * only in case count as one, spelled as first seen.
+ */
+export const collectLabels = (...lists) => {
+    const byKey = new Map();
+    lists.flat().forEach((note) => {
+        new Set(noteLabels(note).map((l) => l.toLowerCase())).forEach((key) => {
+            const label = noteLabels(note).find((l) => l.toLowerCase() === key);
+            const hit = byKey.get(key);
+            if (hit) hit.count += 1;
+            else byKey.set(key, { label, count: 1 });
+        });
+    });
+    return [...byKey.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+};
+
+// ---- checklists (markup: components/notesv2/checklistPlugin.js)
+
+/**
+ * { done, total } over the checklist items in note HTML, or null without a checklist. The list API
+ * sends this as `checklist` (it only sends the first 150 characters of the content); this keeps it
+ * current while the open note is edited, when the list holds the note's full text.
+ */
+export const checklistProgress = (html) => {
+    if (!html || html.indexOf("nv2-checklist") === -1) return null;
+    try {
+        const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+        const items = doc.querySelectorAll("ul.nv2-checklist > li");
+        if (!items.length) return null;
+        const done = Array.prototype.filter.call(items, (li) => li.getAttribute("data-checked") === "true").length;
+        return { done, total: items.length };
+    } catch (e) {
+        return null;
+    }
 };
 
 /**
