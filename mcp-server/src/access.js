@@ -21,6 +21,7 @@ const READ = new Set([
   "get_rules", "recall",
   "list_tasks", "get_task", "check_answer",
   "list_apps", "get_app", "list_app_entries",
+  "get_discover_brief",
 ]);
 
 const WRITE = new Set([
@@ -30,6 +31,7 @@ const WRITE = new Set([
   "remember", "update_memory",
   "add_task", "start_task", "claim_task", "update_task", "finish_task", "ask_user",
   "propose_app", "propose_app_change", "add_app_entry", "update_app_entry",
+  "publish_discover_page",
 ]);
 
 export const isLevel = (level) => Object.hasOwn(RANK, level);

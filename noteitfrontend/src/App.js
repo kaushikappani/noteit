@@ -24,6 +24,8 @@ import Home from './pages/Home';
 import Agents from './pages/Agents';
 import MyApps from './pages/MyApps';
 import MiniApp from './pages/MiniApp';
+import Discover from './pages/Discover';
+import DiscoverPages from './pages/DiscoverPages';
 import MobileTabBar from './components/MobileTabBar';
 import OfflineBanner from './components/OfflineBanner';
 import AppLock from './components/AppLock';
@@ -58,6 +60,8 @@ function App() {
         <Route path="/agents" component={Agents} exact />
         <Route path="/apps" component={MyApps} exact />
         <Route path="/apps/:id" component={MiniApp} exact />
+        <Route path="/discover/:id([a-f0-9]{24})?" component={Discover} exact />
+        <Route path="/discover/pages" component={DiscoverPages} exact />
 
         {/* MarketDesk - admin-only AI market newspaper. Pages live under
             src/marketdesk/ so the feature can move out as one unit. */}

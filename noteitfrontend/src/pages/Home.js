@@ -11,6 +11,7 @@ import {
     GeoAltFill,
     GraphUpArrow,
     JournalText,
+    Newspaper,
     PencilSquare,
     PiggyBank,
     PinAngleFill,
@@ -31,7 +32,8 @@ import { BUDGET_CATEGORIES, formatINR, localTimezone, pctChange } from '../compo
 import { editedLabel, noteTitle, plainText } from '../components/notesv2/noteUtils';
 import { announceRemindersChanged, byDue, formatRelative, isPlace, reminderWhen } from '../components/notesv2/reminderUtils';
 import QuestionCard from '../components/agents/QuestionCard';
-import { getApps, getDesk } from '../components/agents/agentsApi';
+import { getApps, getDesk, getDiscoverHome } from '../components/agents/agentsApi';
+import DiscoverTeaser from '../components/discover/DiscoverTeaser';
 import { AppLink } from './MyApps';
 import './Home.css';
 import './hub.css';
@@ -107,6 +109,7 @@ const Home = () => {
     const [desk, setDesk] = useState(null);
     const [deskError, setDeskError] = useState(null);
     const [apps, setApps] = useState([]);
+    const [discover, setDiscover] = useState(null);
     const [busyId, setBusyId] = useState(null);
     const mounted = useRef(true);
 
@@ -167,10 +170,11 @@ const Home = () => {
 
     // Extras: when they can't load, their cards just aren't there.
     const loadAgents = useCallback(async () => {
-        const [d, a] = await Promise.allSettled([getDesk(), getApps()]);
+        const [d, a, n] = await Promise.allSettled([getDesk(), getApps(), getDiscoverHome()]);
         if (!mounted.current) return;
         if (d.status === 'fulfilled') setDesk(d.value);
         if (a.status === 'fulfilled') setApps(a.value.apps);
+        if (n.status === 'fulfilled') setDiscover(n.value);
     }, []);
 
     // Live prices make this the slow one: it loads on its own and the card waits for it.
@@ -373,6 +377,13 @@ const Home = () => {
                             </ul>
                         )}
                     </Card>
+
+                    {/* ------------------------------------------------ discover */}
+                    {discover && (
+                        <Card title="Discover" icon={Newspaper} to="/discover" linkLabel={discover.unread ? `${discover.unread} new` : 'Open'}>
+                            <DiscoverTeaser page={discover.page} />
+                        </Card>
+                    )}
 
                     {/* ------------------------------------------------ this month */}
                     <Card title="This month" icon={Wallet2} to="/expensetracker" linkLabel="Expenses">

@@ -1,6 +1,6 @@
 /**
  * What AI agents and the user share through NoteIt: rules, memories, the Agent Desk (tasks,
- * questions, activity) and mini apps. Kept apart from config/models.js, and never on User:
+ * questions, activity), mini apps and the Discover page. Kept apart from config/models.js, and never on User:
  * /api/users/info returns the user document to the browser and `protect` caches it.
  */
 const mongoose = require("mongoose");
@@ -105,6 +105,51 @@ const miniAppEntryModel = mongoose.Schema({
 }, { timestamps: true, collection: "mini_app_entries", minimize: false });
 miniAppEntryModel.index({ app: 1, date: -1, createdAt: -1 });
 
+// ─── Discover ───
+// What the user wants on their page, and the state of NoteIt's own writer. One per user.
+const discoverProfileModel = mongoose.Schema({
+    user: { ...owner, unique: true },
+    interests: { type: [String], default: [] },
+    leaveOut: { type: [String], default: [] },
+    morning: { type: Boolean, default: false }, // NoteIt's own AI writes a page every morning
+    lastVisit: { type: Date, default: null },
+    writingAt: { type: Date, default: null }, // set while a page is being written
+    writeError: { type: String, default: null, maxlength: 200 },
+    // Pages NoteIt's own AI has written on `day`: they cost money, so there's a daily limit.
+    own: { day: { type: String, default: "" }, n: { type: Number, default: 0 } },
+}, { timestamps: true, collection: "discover_profiles" });
+
+// A page is data, never code: functions/discover.js cleanPage() rebuilds whatever an AI sends.
+const discoverPageModel = mongoose.Schema({
+    user: owner,
+    day: { type: String, required: true }, // "YYYY-MM-DD" in the app's time zone
+    by: { type: String, default: null }, // the agent; null = NoteIt's own AI
+    title: { type: String, default: "", maxlength: 120 },
+    intro: { type: String, default: "", maxlength: 400 },
+    // The user took the page away. Kept until it expires, so its stories don't come back.
+    removed: { type: Boolean, default: false },
+    stories: [{
+        type: { type: String, required: true },
+        size: { type: String, required: true },
+        topic: { type: String, required: true },
+        title: { type: String, required: true },
+        value: String,
+        by: String,
+        summary: String,
+        body: String,
+        why: String,
+        source: { name: String, url: String },
+        image: String,
+        note: { type: mongoose.Schema.Types.ObjectId, ref: "Note" },
+        seenAt: { type: Date, default: null },
+        openedAt: { type: Date, default: null },
+        feedback: { type: String, enum: ["more", "less", null], default: null },
+        savedNote: { type: mongoose.Schema.Types.ObjectId, ref: "Note", default: null },
+    }],
+}, { timestamps: true, collection: "discover_pages" });
+discoverPageModel.index({ user: 1, createdAt: -1 });
+discoverPageModel.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
+
 module.exports = {
     AgentRulebook: mongoose.model("AgentRulebook", agentRulebookModel),
     AgentMemory: mongoose.model("AgentMemory", agentMemoryModel),
@@ -113,5 +158,7 @@ module.exports = {
     AgentActivity: mongoose.model("AgentActivity", agentActivityModel),
     MiniApp: mongoose.model("MiniApp", miniAppModel),
     MiniAppEntry: mongoose.model("MiniAppEntry", miniAppEntryModel),
+    DiscoverProfile: mongoose.model("DiscoverProfile", discoverProfileModel),
+    DiscoverPage: mongoose.model("DiscoverPage", discoverPageModel),
     TASK_STATUSES,
 };

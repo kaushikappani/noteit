@@ -63,6 +63,7 @@ const API_READS = [
     /^\/api\/expenses(\/(summary|drafts|budgets))?$/, // the Home page reads these too
     /^\/api\/agent\/(desk|rules|memories)$/,
     new RegExp(`^/api/apps(/${NOTE_ID})?$`), // My apps, and one app with its latest entries
+    new RegExp(`^/api/discover(/home|/pages(/${NOTE_ID})?)?$`),
 ];
 // Fields of a plain text edit. Pin, archive and colour are toggles on the server, so replaying
 // one later could flip it back: those requests are never queued.

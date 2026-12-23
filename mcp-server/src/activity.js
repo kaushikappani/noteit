@@ -30,6 +30,7 @@ const DESCRIBE = {
   propose_app_change: (a) => ["Proposed a change to a mini app", appUrl(a.id)],
   add_app_entry: (a) => ["Added an entry to a mini app", appUrl(a.id)],
   update_app_entry: (a) => ["Changed an entry in a mini app", appUrl(a.id)],
+  publish_discover_page: (a) => [`Wrote a Discover page${a.title ? `: “${cut(a.title)}”` : ""}`, "/discover"],
   delete_app_entry: (a) => ["Deleted an entry from a mini app", appUrl(a.id)],
 };
 

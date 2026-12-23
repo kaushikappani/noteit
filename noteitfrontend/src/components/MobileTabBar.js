@@ -16,7 +16,7 @@ const NOTE_HASH = "#note";
 // Five tabs fit a phone; Profile moved off the bar when Home came in — it is the avatar on Home
 // (and in the navbar on wider screens). /profile itself still shows the bar, with no tab lit.
 const TABS = [
-    { to: "/home", label: "Home", icon: HouseDoor, activeIcon: HouseDoorFill, paths: ["/home", "/agents", "/apps"] },
+    { to: "/home", label: "Home", icon: HouseDoor, activeIcon: HouseDoorFill, paths: ["/home", "/discover", "/agents", "/apps"] },
     { to: "/notesv2", label: "Notes", icon: Sticky, activeIcon: StickyFill, paths: ["/notesv2", "/notes", "/archived", "/createnote"] },
     { to: "/expensetracker", label: "Expenses", icon: Wallet, activeIcon: WalletFill, paths: ["/expensetracker"] },
     { to: "/genai", label: "Ask AI", icon: Stars, activeIcon: Stars, paths: ["/genai"] },

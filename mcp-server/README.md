@@ -1,6 +1,6 @@
 # Noteit MCP Server
 
-A Model Context Protocol (MCP) server that exposes the Noteit backend as tools — notes, reminders, expenses, memory shared between agents, a task desk, mini apps, and authentication.
+A Model Context Protocol (MCP) server that exposes the Noteit backend as tools — notes, reminders, expenses, memory shared between agents, a task desk, mini apps, the Discover page, and authentication.
 
 It runs two ways, chosen by config:
 
@@ -38,7 +38,8 @@ mcp-server/
 │       ├── expenses.js   ← 3 expense tools
 │       ├── memory.js     ← 5 rules and memory tools
 │       ├── desk.js       ← 9 task and question tools
-│       └── apps.js       ← 8 mini-app tools
+│       ├── apps.js       ← 8 mini-app tools
+│       └── discover.js   ← 2 tools to write the Discover page
 ├── .env.example
 ├── package.json
 └── README.md
@@ -375,6 +376,15 @@ Shared by every agent the user connects. Text that looks like a password, key or
 | `list_apps`, `get_app`, `list_app_entries` | `id` | Read apps, their totals and entries |
 | `propose_app`, `propose_app_change` | `name`, `icon`, `spec`, `note?` | Suggest a layout. Nothing changes until the user approves it |
 | `add_app_entry`, `update_app_entry`, `delete_app_entry` | `id`, `entry_id`, `values` | Entries of an approved app |
+
+### Discover
+
+A personal newspaper: the agent chooses the stories, their size and order; NoteIt draws them. Stories from outside need a source link, and ones the user has seen are left out.
+
+| Tool | Input | Description |
+|------|-------|-------------|
+| `get_discover_brief` | — | Interests, topics to leave out, what the user opens or skips, and what was shown before |
+| `publish_discover_page` | `stories`, `title?`, `intro?` | Publish a page of 1–12 pieces |
 
 ---
 
