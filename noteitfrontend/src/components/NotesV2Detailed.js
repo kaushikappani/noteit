@@ -19,9 +19,12 @@ import {
     PersonPlus,
     PinAngle,
     PinAngleFill,
+    Robot,
     Stars,
     ThreeDotsVertical,
     Trash,
+    Window,
+    Bookmark,
 } from "react-bootstrap-icons";
 import GeminiLogo from "./GeminiLogo";
 import ColorPopover from "./notesv2/ColorPopover";
@@ -31,7 +34,9 @@ import LabelEditor from "./notesv2/LabelEditor";
 import checklistPlugin, { checklistEditorOptions } from "./notesv2/checklistPlugin";
 import MobileFormatBar from "./notesv2/MobileFormatBar";
 import ErrorBoundary from "./ErrorBoundary";
-import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor, noteLabels } from "./notesv2/noteUtils";
+import TaskSheet from "./agents/TaskSheet";
+import MemorySheet from "./agents/MemorySheet";
+import { colorName, editedLabel, errorMessage, fullDate, isDefaultColor, noteLabels, plainText } from "./notesv2/noteUtils";
 import { isPlace, reminderWhen } from "./notesv2/reminderUtils";
 import { GeoAltFill } from "react-bootstrap-icons";
 
@@ -41,11 +46,11 @@ const editorOptions = {
     // Keeps the checklist class / data-checked when SunEditor cleans the HTML it saves.
     ...checklistEditorOptions,
     // On phones this toolbar is hidden and MobileFormatBar drives the same plugins, so every
-    // plugin it needs (formatBlock, list, checklist, link) has to be listed here.
+    // plugin it needs has to be listed here.
     buttonList: [
         ["formatBlock", "bold", "underline", "italic", "strike", "fontSize"],
         ["fontColor", "hiliteColor"],
-        ["align", "horizontalRule", "list", "checklist"],
+        ["align", "blockquote", "horizontalRule", "list", "checklist"],
         ["table", "link"],
     ],
     formats: ["p", "h1", "h2", "h3"],
@@ -144,6 +149,10 @@ const NotesV2Detailed = ({
     const [colorEl, setColorEl] = useState(null);
     const [shareOpen, setShareOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [taskSheet, setTaskSheet] = useState({ open: false, preset: null });
+    const [memorySheet, setMemorySheet] = useState({ open: false, preset: null });
+    const [lastAgent, setLastAgent] = useState(null); // the agent that wrote the text as it was opened
+    const selected = useRef(""); // text selected in the note when the menu was opened
     // The SunEditor instance, as state too: the phone formatting bar mounts once it exists.
     const [editorInst, setEditorInst] = useState(null);
 
@@ -208,6 +217,7 @@ const NotesV2Detailed = ({
             setTitle(n.title || "");
             setInitialContent(n.content || "");
             setOwner(data.user && data.user.email ? data.user : null);
+            setLastAgent(n.lastAgent || null);
             setLoadState("ready");
         } catch (e) {
             setLoadError(errorMessage(e, "Couldn't open this note."));
@@ -299,7 +309,20 @@ const NotesV2Detailed = ({
 
     const hasId = !!id;
     const owned = !readOnly;
-    const metaTime = note.updatedAt ? `Edited ${editedLabel(note.updatedAt, now)}` : hasId ? "" : "New note";
+    const editedBy = lastAgent && !save ? ` by ${lastAgent}` : ""; // once you type, it's yours again
+    const metaTime = note.updatedAt ? `Edited ${editedLabel(note.updatedAt, now)}${editedBy}` : hasId ? "" : "New note";
+
+    /** Before the menu takes the selection away. */
+    const rememberSelection = () => {
+        const sel = window.getSelection();
+        const root = instRef.current && instRef.current.core && instRef.current.core.context.element.wysiwyg;
+        selected.current = sel && root && root.contains(sel.anchorNode) ? sel.toString().trim() : "";
+    };
+    const giveToAgent = (preset) => {
+        syncFromEditor();
+        flushSave(); // the agent opens the saved note, so save what's on screen
+        setTaskSheet({ open: true, preset: { ...preset, note: { _id: id, title: titleRef.current } } });
+    };
 
     // Action definitions shared by the desktop bar and the phone overflow menu.
     const actions = {
@@ -326,6 +349,31 @@ const NotesV2Detailed = ({
         share: { label: "Share", icon: <PersonPlus aria-hidden="true" />, show: owned, run: () => setShareOpen(true) },
         history: { label: "Version history", icon: <ClockHistory aria-hidden="true" />, show: true, run: () => setHistoryOpen(true) },
         ai: { label: "AI summary", icon: <Stars aria-hidden="true" />, show: owned, run: () => generateAiSummary() },
+        agent: {
+            label: "Give to an agent",
+            icon: <Robot aria-hidden="true" />,
+            show: owned,
+            run: () => giveToAgent({ title: titleRef.current ? `Work on “${titleRef.current.slice(0, 150)}”` : "", details: selected.current }),
+        },
+        memory: {
+            label: "Save to agent memory",
+            icon: <Bookmark aria-hidden="true" />,
+            show: owned,
+            run: () => {
+                syncFromEditor();
+                setMemorySheet({ open: true, preset: { text: selected.current || [titleRef.current, plainText(contentRef.current)].filter(Boolean).join(": ") } });
+            },
+        },
+        miniApp: {
+            label: "Turn into a mini app",
+            icon: <Window aria-hidden="true" />,
+            show: owned,
+            run: () =>
+                giveToAgent({
+                    title: `Make a mini app from “${(titleRef.current || "this note").slice(0, 150)}”`,
+                    details: "Read the attached note, design a NoteIt mini app that tracks what it's about, and suggest it with propose_app.",
+                }),
+        },
         archive: note.archived
             ? { label: "Unarchive", icon: <BoxArrowUp aria-hidden="true" />, show: owned, run: () => onUnarchive() }
             : { label: "Archive", icon: <Archive aria-hidden="true" />, show: owned, run: () => onArchive() },
@@ -352,7 +400,22 @@ const NotesV2Detailed = ({
         );
     };
 
-    const menuKeys = ["color", "share", "history", "ai", "archive", "del"].filter((k) => actions[k].show);
+    const agentKeys = ["agent", "memory", "miniApp"];
+    const menuKeys = (compact ? ["color", "share", "history", "ai", ...agentKeys, "archive", "del"] : agentKeys).filter((k) => actions[k].show);
+    const menuButton = menuKeys.length > 0 && (
+        <button
+            type="button"
+            className="nv2-icon-btn"
+            aria-label="More actions"
+            aria-haspopup="menu"
+            title="More"
+            disabled={disabled}
+            onPointerDown={rememberSelection}
+            onClick={(e) => setMenuEl(e.currentTarget)}
+        >
+            <ThreeDotsVertical aria-hidden="true" />
+        </button>
+    );
 
     return (
         <div
@@ -367,19 +430,7 @@ const NotesV2Detailed = ({
                     <span className="nv2-appbar-spacer" />
                     {iconButton("pin")}
                     {iconButton("remind")}
-                    {menuKeys.length > 0 && (
-                        <button
-                            type="button"
-                            className="nv2-icon-btn"
-                            aria-label="More actions"
-                            aria-haspopup="menu"
-                            title="More"
-                            disabled={disabled}
-                            onClick={(e) => setMenuEl(e.currentTarget)}
-                        >
-                            <ThreeDotsVertical aria-hidden="true" />
-                        </button>
-                    )}
+                    {menuButton}
                 </div>
             ) : (
                 <div className="nv2-editor-bar">
@@ -402,6 +453,7 @@ const NotesV2Detailed = ({
                         )}
                         {iconButton("archive")}
                         {iconButton("del")}
+                        {menuButton}
                     </div>
                 </div>
             )}
@@ -553,6 +605,24 @@ const NotesV2Detailed = ({
             </Menu>
 
             <ColorPopover anchorEl={colorEl} onClose={() => setColorEl(null)} value={note.color} onPick={(code) => onColor(code)} />
+            <TaskSheet
+                open={taskSheet.open}
+                preset={taskSheet.preset}
+                onClose={() => setTaskSheet((s) => ({ ...s, open: false }))}
+                onSaved={() => {
+                    setTaskSheet((s) => ({ ...s, open: false }));
+                    onToast({ message: "Added to the Agent Desk" });
+                }}
+            />
+            <MemorySheet
+                open={memorySheet.open}
+                preset={memorySheet.preset}
+                onClose={() => setMemorySheet((s) => ({ ...s, open: false }))}
+                onSaved={() => {
+                    setMemorySheet((s) => ({ ...s, open: false }));
+                    onToast({ message: "Saved. Your agents can recall it now." });
+                }}
+            />
             {hasId && <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} note={{ _id: id, title: title || note.title }} onToast={onToast} />}
             {hasId && (
                 <HistorySheet

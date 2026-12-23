@@ -2617,3 +2617,79 @@
   font-weight: 600;
   margin: 0.5em 0 0.25em;
 }
+
+/* "More" on the phone formatting bar (components/notesv2/FormatMorePanel.js) */
+.nv2-fmt-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  padding: 10px 8px 6px;
+  background: #1f1f23;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+}
+.nv2-fmt-row {
+  display: grid;
+  grid-template-columns: 66px repeat(7, minmax(0, 1fr));
+  align-items: center;
+}
+.nv2-fmt-row-label {
+  padding-left: 4px;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.66);
+}
+.nv2-fmt-swatch,
+.nv2-fmt-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 1.2rem;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nv2-fmt-swatch > span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.nv2-fmt-swatch:active,
+.nv2-fmt-tile:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+.nv2-fmt-tiles {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 4px;
+}
+.nv2-fmt-tile {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 52px;
+}
+.nv2-fmt-tile span {
+  font-size: 0.68rem;
+  line-height: 1;
+}
+
+/* While a sheet is open its buttons are at the bottom, where the toast would cover them. */
+body:has(.nv2-sheet) .MuiSnackbar-root {
+  top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+  bottom: auto !important;
+}
+
+/* SunEditor draws dividers in black, which disappears on the dark page */
+.nv2 .nv2-editor .sun-editor-editable hr:not(.on) {
+  border-color: rgba(255, 255, 255, 0.32);
+}

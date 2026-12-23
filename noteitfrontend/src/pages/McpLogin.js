@@ -1,5 +1,6 @@
 import axios from "axios";
 import React, { useState, useEffect } from "react";
+import AccessPicker from "../components/agents/AccessPicker";
 
 /**
  * /mcp-login serves two flows:
@@ -22,6 +23,7 @@ const OAuthAuthorize = ({ requestId }) => {
     const [password, setPassword] = useState("");
     const [phase, setPhase] = useState("loading"); // loading | ready | working | redirecting | fatal
     const [error, setError] = useState("");
+    const [access, setAccess] = useState("write");
 
     useEffect(() => {
         const load = async () => {
@@ -45,7 +47,7 @@ const OAuthAuthorize = ({ requestId }) => {
     }, [requestId]);
 
     const finish = async (endpoint) => {
-        const { data } = await axios.post(endpoint, { request: requestId }, jsonConfig);
+        const { data } = await axios.post(endpoint, { request: requestId, access }, jsonConfig);
         setPhase("redirecting");
         window.location.assign(data.redirect);
     };
@@ -134,8 +136,10 @@ const OAuthAuthorize = ({ requestId }) => {
 
                 <h2 style={styles.title}>{client.client_name} wants access</h2>
                 <p style={styles.subtitle}>
-                    It will be able to read and change your notes, reminders and expenses on your behalf.
+                    It will work with your notes, reminders, expenses, memories, tasks and apps. Choose what it may do:
                 </p>
+
+                <AccessPicker value={access} onChange={setAccess} disabled={busy} />
 
                 <div style={styles.codeBadge}>
                     <span style={styles.codeLabel}>Returns to</span>
@@ -183,7 +187,7 @@ const OAuthAuthorize = ({ requestId }) => {
                 )}
 
                 <p style={styles.footer}>
-                    Only allow apps you trust. You can disconnect an app by removing it in that app's connector settings.
+                    Only allow apps you trust. You can change this or disconnect the app any time in NoteIt → Profile.
                 </p>
             </div>
         </div>
@@ -357,7 +361,7 @@ const DeviceCodeLogin = () => {
                 </form>
 
                 <p style={styles.footer}>
-                    This login is only valid for 5 minutes and cannot be reused.
+                    This login is only valid for 5 minutes and cannot be reused. The assistant can read, add and edit; change that in NoteIt → Profile.
                 </p>
             </div>
         </div>
@@ -373,7 +377,7 @@ const styles = {
         alignItems: "center",
         justifyContent: "center",
         fontFamily: "'Poppins', 'Segoe UI', sans-serif",
-        padding: "24px",
+        padding: "16px",
     },
     card: {
         background: "rgba(255,255,255,0.06)",
@@ -381,7 +385,7 @@ const styles = {
         WebkitBackdropFilter: "blur(20px)",
         border: "1px solid rgba(255,255,255,0.12)",
         borderRadius: "24px",
-        padding: "48px 40px",
+        padding: "clamp(28px, 8vw, 48px) clamp(20px, 7vw, 40px)",
         width: "100%",
         maxWidth: "420px",
         boxShadow: "0 25px 60px rgba(0,0,0,0.5)",
@@ -460,7 +464,7 @@ const styles = {
         border: "1px solid rgba(255,255,255,0.15)",
         borderRadius: "10px",
         color: "#fff",
-        fontSize: "0.95rem",
+        fontSize: "16px", // smaller makes iPhones zoom in on focus
         outline: "none",
         boxSizing: "border-box",
         transition: "border 0.2s",
@@ -508,7 +512,8 @@ const styles = {
         cursor: "pointer",
     },
     linkBtn: {
-        marginTop: "14px",
+        minHeight: "44px",
+        marginTop: "8px",
         background: "none",
         border: "none",
         color: "#a78bfa",
@@ -536,7 +541,7 @@ const styles = {
     footer: {
         marginTop: "24px",
         fontSize: "0.78rem",
-        color: "rgba(255,255,255,0.3)",
+        color: "rgba(255,255,255,0.6)",
         textAlign: "center",
     },
 };

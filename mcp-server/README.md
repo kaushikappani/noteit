@@ -1,6 +1,6 @@
 # Noteit MCP Server
 
-A Model Context Protocol (MCP) server that exposes the Noteit backend as tools — notes, reminders, expenses, and authentication.
+A Model Context Protocol (MCP) server that exposes the Noteit backend as tools — notes, reminders, expenses, memory shared between agents, a task desk, mini apps, and authentication.
 
 It runs two ways, chosen by config:
 
@@ -29,11 +29,16 @@ mcp-server/
 │   ├── server.js         ← createNoteitServer() — one server + one API client per session
 │   ├── http.js           ← streamable-HTTP / SSE handlers (framework-agnostic)
 │   ├── api-client.js     ← createApiClient() — per-session HTTP client + JWT
+│   ├── access.js         ← what each access level may call
+│   ├── activity.js       ← reports successful changes to the activity log
 │   └── tools/
 │       ├── auth.js       ← 6 auth tools
 │       ├── notes.js      ← 9 notes tools
 │       ├── reminders.js  ← 2 reminder tools
-│       └── expenses.js   ← 3 expense tools
+│       ├── expenses.js   ← 3 expense tools
+│       ├── memory.js     ← 5 rules and memory tools
+│       ├── desk.js       ← 9 task and question tools
+│       └── apps.js       ← 8 mini-app tools
 ├── .env.example
 ├── package.json
 └── README.md
@@ -59,6 +64,7 @@ Everything is env-driven. Copy `.env.example` to `.env` for local runs; on Rende
 | `MCP_HTTP_ENABLED` | `true` | Set to `false` in the **root** `.env` to stop `app.js` mounting `/mcp` (and the OAuth endpoints). |
 | `MCP_REQUIRE_AUTH` | `true` | Mounted mode only. `/mcp` answers `401` + `WWW-Authenticate` without a valid bearer token, which is what makes clients start OAuth. `false` reopens it to unauthenticated sessions that log in with `start_login`. |
 | `OAUTH_ISSUER` | derived from the request | Pin the OAuth issuer / resource origin (e.g. `https://noteit-prod2.onrender.com`) when a proxy does not forward the original host and scheme. |
+| `NOTEIT_ACCESS` | `full` | What a local **stdio** run may do: `read`, `write` or `full`. Hosted connections have their own level, see [Access levels](#access-levels). |
 
 The transport can also be forced per-run with a flag, which beats the env var:
 
@@ -281,7 +287,21 @@ curl -s https://noteit-prod2.onrender.com/mcp \
 
 ---
 
-## Available Tools (20 total)
+## Access levels
+
+The user picks a level on the consent page and can change it in **Profile → Where you're signed in**. A change reaches open sessions within a minute.
+
+| Level | May |
+|-------|-----|
+| `read` | look things up |
+| `write` (default for new connections) | also add and edit |
+| `full` | also delete, and share notes |
+
+`src/access.js` checks every tool call; the account token never leaves the server, so a client can't go around it. **A new tool needs `full` until it is listed there.** Connections made before levels existed count as `full`.
+
+---
+
+## Available Tools (42 total)
 
 ### Auth
 
@@ -322,6 +342,39 @@ curl -s https://noteit-prod2.onrender.com/mcp \
 | `get_expenses` | — | List all expenses with a running total |
 | `add_expense` | `cost`, `category`, `description`, `date?` | Record a new expense |
 | `delete_expense` | `id` | Soft-delete an expense (marks inactive) |
+
+### Rules and memory
+
+Shared by every agent the user connects. Text that looks like a password, key or card number is refused.
+
+| Tool | Input | Description |
+|------|-------|-------------|
+| `get_rules` | — | The user's rules for agents. Only the user can change them |
+| `recall` | `query?`, `project?` | Look up memories |
+| `remember` | `text`, `project?` | Save a lasting fact, preference or decision |
+| `update_memory` | `id`, `text`, `project?` | Correct a memory |
+| `delete_memory` | `id` | Delete a memory |
+
+### Agent Desk
+
+| Tool | Input | Description |
+|------|-------|-------------|
+| `list_tasks`, `get_task` | `id` for one | See the user's tasks |
+| `add_task` | `title`, `details?`, `project?` | Queue a task |
+| `claim_task` | `id` | Take a queued task; only one agent can |
+| `start_task` | `title`, … | Add a task and start on it at once |
+| `update_task` | `id`, `text?`, `step?`, `steps?` | Report progress. A task silent for two hours can be claimed by another agent |
+| `finish_task` | `id`, `result` | Report the result; notifies the user |
+| `ask_user` | `question`, `options?`, `task_id?` | Ask the user (push and Telegram) |
+| `check_answer` | `question_id`, `wait_seconds?` | The answer, waiting up to 45 s. An expired question means "no answer", never "yes" |
+
+### Mini apps
+
+| Tool | Input | Description |
+|------|-------|-------------|
+| `list_apps`, `get_app`, `list_app_entries` | `id` | Read apps, their totals and entries |
+| `propose_app`, `propose_app_change` | `name`, `icon`, `spec`, `note?` | Suggest a layout. Nothing changes until the user approves it |
+| `add_app_entry`, `update_app_entry`, `delete_app_entry` | `id`, `entry_id`, `values` | Entries of an approved app |
 
 ---
 

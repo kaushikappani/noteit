@@ -6,6 +6,7 @@
  *   DELETE /api/users/sessions/mobile → sign the mobile app out
  *   DELETE /api/users/sessions/apps   → disconnect every AI app at once
  *   DELETE /api/users/sessions/<id>   → disconnect one AI app (OAuth or browser sign-in)
+ *   PUT    /api/users/sessions/<id>/access { access } → what an AI app may do (read | write | full)
  *
  * Web and mobile each have exactly one login slot (`login:<platform>:<id>`,
  * which `protect` checks on every request), so "signing out" a device is
@@ -15,6 +16,7 @@ const express = require("express");
 const asyncHandler = require("express-async-handler");
 const jwt = require("jsonwebtoken");
 const { protect } = require("../middleware/protect");
+const { browserOnly } = require("../middleware/browserSession");
 const client = require("../middleware/redis");
 const connections = require("../middleware/mcpConnections");
 const { resolveClient } = require("../oauth/clients");
@@ -71,6 +73,7 @@ router.get("/", protect, asyncHandler(async (req, res) => {
             kind: conn.kind,
             name: await appName(conn),
             site: hostOf(conn.clientUri) || hostOf(conn.clientId),
+            access: conn.access,
             connectedAt: conn.createdAt,
             lastUsedAt: conn.lastUsedAt,
             expiresAt: conn.expiresAt,
@@ -78,6 +81,16 @@ router.get("/", protect, asyncHandler(async (req, res) => {
     }
 
     res.set("Cache-Control", "no-store").json({ devices, apps });
+}));
+
+// Browser sessions only: an agent must not be able to widen its own access.
+router.put("/:id/access", protect, ...browserOnly, asyncHandler(async (req, res) => {
+    const { access } = req.body || {};
+    if (!connections.isAccess(access)) return res.status(400).json({ message: "Choose read, write or full" });
+    if (!connections.isConnId(req.params.id) || !(await connections.setAccess(String(req.user._id), req.params.id, access))) {
+        return res.status(404).json({ message: "That app is not connected" });
+    }
+    return res.json({ access });
 }));
 
 router.delete("/:id", protect, asyncHandler(async (req, res) => {

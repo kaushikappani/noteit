@@ -21,6 +21,9 @@ import CompanySnapshot from './marketdesk/pages/CompanySnapshot';
 import EditionView from './marketdesk/pages/EditionView';
 import MarketDeskSettings from './marketdesk/pages/MarketDeskSettings';
 import Home from './pages/Home';
+import Agents from './pages/Agents';
+import MyApps from './pages/MyApps';
+import MiniApp from './pages/MiniApp';
 import MobileTabBar from './components/MobileTabBar';
 import OfflineBanner from './components/OfflineBanner';
 import AppLock from './components/AppLock';
@@ -52,6 +55,9 @@ function App() {
         <Route path="/genai" component={AskAI} exact />
         <Route path="/mcp-login" component={McpLogin} exact />
         <Route path="/tradebook" component={TradeBook} exact />
+        <Route path="/agents" component={Agents} exact />
+        <Route path="/apps" component={MyApps} exact />
+        <Route path="/apps/:id" component={MiniApp} exact />
 
         {/* MarketDesk - admin-only AI market newspaper. Pages live under
             src/marketdesk/ so the feature can move out as one unit. */}

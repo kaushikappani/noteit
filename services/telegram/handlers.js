@@ -3,7 +3,7 @@
  *   /start <code>  link this chat (codes come from Profile → Telegram)
  *   plain text     quick capture → expense / reminder / note, with Undo (and category) buttons
  *   /today /help /note <text> /unlink
- *   inline buttons on captures (undo, category) and on reminders (snooze, done)
+ *   inline buttons on captures (undo, category), reminders (snooze, done) and agents' questions
  *
  * register(bot) is called once by middleware/telegramBot.js, which keeps its own
  * /global and /portfolio commands. Only private chats are served: in a group,
@@ -364,6 +364,13 @@ async function onCallback(bot, q) {
         const next = !reminder.expired && reminder.repeat && reminder.repeat !== "none" ? ` · next ${formatWhen(reminder.date)}` : "";
         await edit(bot, msg, `${msg.text || ""}\n\n✅ Done${next}`);
         return answer("Done");
+    }
+
+    // An agent's question (functions/agentDesk.js): the linked user picks one of its options.
+    if ((m = data.match(/^q:([a-f0-9]{24}):(\d)$/))) {
+        const { question, error } = await require("../../functions/agentDesk").answerQuestion(user._id, m[1], { option: Number(m[2]) });
+        await edit(bot, msg, `${msg.text || ""}\n\n${question ? `✅ You answered: ${question.answer}` : `(${error})`}`);
+        return answer(question ? "Answer sent" : error);
     }
 
     return answer();

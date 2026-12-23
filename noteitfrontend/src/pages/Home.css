@@ -90,9 +90,14 @@
 
 .hm-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)); /* two rows on phones, one from 720px */
   gap: 10px;
   margin: 0 0 16px;
+}
+@media (min-width: 720px) {
+  .hm-actions {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .hm-action {
   display: flex;
@@ -139,6 +144,16 @@
 }
 .hm-action.ai .hm-action-icon {
   background: linear-gradient(135deg, #e24d8b 0%, #7a4ad8 100%);
+}
+.hm-action.agents .hm-action-icon {
+  background: linear-gradient(135deg, #3f8cf4 0%, #3a5bd0 100%);
+}
+.hm-action.apps .hm-action-icon {
+  background: linear-gradient(135deg, #17a398 0%, #2f6f9f 100%);
+}
+.hm-apps {
+  display: grid;
+  gap: 8px;
 }
 .hm-action-label {
   font-size: 0.8rem;
@@ -509,5 +524,9 @@
   }
   .hm-action-label {
     font-size: 0.74rem;
+  }
+  .hm-card-link {
+    min-height: 44px;
+    margin: -4px 0;
   }
 }

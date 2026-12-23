@@ -178,3 +178,15 @@
 }
 .nit-account-btn.danger { color: #f6a3a3; }
 a.nit-account-btn:hover { color: inherit; text-decoration: none; }
+
+/* AI app: what it may do, under its name */
+.ss-row.ss-app { flex-wrap: wrap; }
+.ss-app .ss-info { flex: 1 1 calc(100% - 44px); }
+.ss-app .ss-btn { margin-left: 44px; }
+.ss-access { margin-top: 10px; }
+@media (min-width: 620px) {
+  .ss-row.ss-app { flex-wrap: nowrap; }
+  .ss-app .ss-info { flex: 1; }
+  .ss-app .ss-btn { margin-left: 0; }
+  .ss-access { max-width: 320px; }
+}

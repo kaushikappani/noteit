@@ -18,6 +18,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 
 import { createNoteitServer, allTools } from "./server.js";
 import { resolveBaseUrl } from "./api-client.js";
+import { isLevel } from "./access.js";
 
 const STDIO_ALIASES = new Set(["stdio", "std", ""]);
 const HTTP_ALIASES = new Set([
@@ -71,7 +72,8 @@ function applyCors(res) {
 }
 
 async function startStdio() {
-  const { server } = createNoteitServer();
+  // A local run has no Profile page entry to set a level on; NOTEIT_ACCESS=read|write narrows it.
+  const { server } = createNoteitServer({ defaultAccess: isLevel(process.env.NOTEIT_ACCESS) ? process.env.NOTEIT_ACCESS : "full" });
   const transport = new StdioServerTransport();
   await server.connect(transport);
 

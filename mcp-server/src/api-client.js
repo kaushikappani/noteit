@@ -27,6 +27,7 @@ export function createApiClient({ baseUrl } = {}) {
   const BASE_URL = (baseUrl || resolveBaseUrl()).replace(/\/+$/, "");
 
   let authToken = null;
+  let identity = () => null;
 
   /** Make an HTTP request to the Noteit backend, replaying this session's JWT cookie. */
   async function request(method, endpoint, body = null) {
@@ -34,6 +35,12 @@ export function createApiClient({ baseUrl } = {}) {
 
     if (authToken) {
       headers["Cookie"] = `token=${authToken}`;
+      // Which agent this is, for labels and task ownership (middleware/agent.js reads it).
+      const who = identity();
+      if (who) {
+        headers["X-Noteit-Agent"] = encodeURIComponent(who.name);
+        if (who.connId) headers["X-Noteit-Conn"] = encodeURIComponent(who.connId);
+      }
     }
 
     const options = { method, headers };
@@ -84,6 +91,10 @@ export function createApiClient({ baseUrl } = {}) {
     setToken(token) {
       authToken = token;
     },
+    /** () => ({ name, connId }) of the agent behind this session */
+    setIdentity(fn) {
+      identity = fn;
+    },
     /** Clear the stored auth token (logout) */
     clearToken() {
       authToken = null;
@@ -108,6 +119,11 @@ export function ok(data, meta) {
   const result = { content: [{ type: "text", text }] };
   if (meta) result._meta = meta;
   return result;
+}
+
+/** Throws unless this session is signed in. */
+export function requireAuth(api) {
+  if (!api.isAuthenticated()) throw new Error("Not logged in. Call start_login first.");
 }
 
 /** Format an error MCP tool response */

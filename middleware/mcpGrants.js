@@ -84,6 +84,7 @@ async function attachConnection(hash, record) {
             clientId: record.clientId || null,
             clientName: record.oauth ? null : DEVICE_CLIENT_NAME,
             // OAuth: as long as its refresh token can live. Device flow: the grant itself.
+            access: "full", // signed in before access levels existed: keeps what it had
             expiresAt: Date.now() + (record.oauth ? 365 * 24 * 60 * 60 * 1000 : Math.max(ttl, 0)),
         });
     }
@@ -140,6 +141,8 @@ function createRedisGrantStore() {
                     return null;
                 }
                 await connections.touchConnection(record.userId, record.connId);
+                // For the MCP session: who this is and what it may do. Not stored with the grant.
+                return { ...record, access: live.access || "full", agentName: live.kind === "oauth" ? live.clientName : null };
             }
             return record;
         },

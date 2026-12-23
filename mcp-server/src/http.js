@@ -120,6 +120,10 @@ export function createMcpHttpHandlers({
       entry.api.setToken(auth.record.token);
       entry.session.grantHash = auth.hash;
       entry.session.grantCheckedAt = Date.now();
+      // What this connection may do and what it is called (middleware/mcpGrants.js load).
+      entry.session.access = auth.record.access || null;
+      entry.session.agentName = auth.record.agentName || null;
+      entry.session.connId = auth.record.connId || null;
       return;
     }
 

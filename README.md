@@ -27,5 +27,9 @@ Cache    - Redis
 | Expense from a bank / UPI message (paste, Android share target, iPhone Shortcut link) | `POST /api/expenses/import/parse` + `/save` — `functions/smsParse.js` (rules only, nothing sent to an AI service, text not stored) |
 | Home dashboard | `/home` — `noteitfrontend/src/pages/Home.js` |
 | App shortcuts (New note, Add expense, New reminder, Ask AI) and share-to-NoteIt | `noteitfrontend/public/manifest.json`; Profile → Shortcuts lists the deep links for iPhone Shortcuts |
+| Access levels for connected AI agents (read / add and edit / everything), and "last edited by" on notes | Consent page and Profile — `mcp-server/src/access.js`, `middleware/mcpConnections.js` |
+| Agents: task desk, questions with answer buttons, shared memory, rules, activity | `/agents` — `routes/agent.js`, `functions/agentDesk.js`, `config/agentModels.js`, `noteitfrontend/src/pages/Agents.js` |
+| Mini apps: forms, totals and a chart, made by hand or designed by an agent | `/apps` — `routes/apps.js`, `functions/miniApps.js`, `noteitfrontend/src/components/apps/` |
+| Note editor: give a note to an agent, save to agent memory, turn into a mini app; colours, alignment, quote, table, divider and date on phones | `noteitfrontend/src/components/NotesV2Detailed.js`, `components/notesv2/FormatMorePanel.js` |
 
 Platform notes: web apps cannot read SMS or watch location in the background on either iOS or Android, and iOS Safari has no Web Share Target, so on iPhone messages are pasted (or sent through a Shortcut) and place reminders ring while the app is open.

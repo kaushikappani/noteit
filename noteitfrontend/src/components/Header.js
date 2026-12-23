@@ -53,6 +53,8 @@ const Header = (props) => {
                                     align="end"
                                 >
                                     <NavDropdown.Item as={Link} to="/profile">Profile</NavDropdown.Item>
+                                    <NavDropdown.Item as={Link} to="/agents">Agents</NavDropdown.Item>
+                                    <NavDropdown.Item as={Link} to="/apps">My apps</NavDropdown.Item>
                                     {/* MarketDesk is owner-only; the server 403s for anyone else. */}
                                     {isAdmin(props.user) && (
                                         <NavDropdown.Item as={Link} to="/marketdesk">MarketDesk</NavDropdown.Item>

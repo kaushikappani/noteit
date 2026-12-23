@@ -74,6 +74,11 @@ const noteModel = mongoose.Schema(
       type: [String],
       default: [],
     },
+    // The AI agent that wrote the current text, or null when the user did (routes/notes.js).
+    lastAgent: {
+      type: String,
+      default: null,
+    },
   },
   {
     timestamps: true,

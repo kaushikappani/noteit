@@ -9,6 +9,7 @@ import {
     ListCheck,
     ListOl,
     ListUl,
+    PlusLg,
     TextIndentLeft,
     TextIndentRight,
     TypeBold,
@@ -17,6 +18,7 @@ import {
     TypeStrikethrough,
     TypeUnderline,
 } from "react-bootstrap-icons";
+import FormatMorePanel from "./FormatMorePanel";
 
 /*
  * The phone formatting bar for the Notes v2 editor: one scrolling row of thumb-sized buttons
@@ -120,6 +122,7 @@ function useVisibleBottom() {
 const MobileFormatBar = ({ editor, disabled = false }) => {
     const [state, setState] = useState({});
     const [formatEl, setFormatEl] = useState(null);
+    const [more, setMore] = useState(false);
     const bottom = useVisibleBottom();
     const raf = useRef(0);
     const lastRange = useRef(null); // { sc, so, ec, eo }: the caret as last seen inside the note
@@ -267,6 +270,18 @@ const MobileFormatBar = ({ editor, disabled = false }) => {
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
         >
+            {more && <FormatMorePanel core={core} editor={editor} press={press} run={run} disabled={disabled} />}
+            <button
+                type="button"
+                className={`nv2-fmt-btn ${more ? "on" : ""}`}
+                aria-label="More formatting"
+                title="More formatting"
+                aria-expanded={more}
+                disabled={disabled}
+                {...press(() => setMore((m) => !m))}
+            >
+                <PlusLg aria-hidden="true" />
+            </button>
             <div className="nv2-fmt-scroll">
                 {button("Undo", <ArrowCounterclockwise aria-hidden="true" />, history("undo"))}
                 {button("Redo", <ArrowClockwise aria-hidden="true" />, history("redo"))}

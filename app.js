@@ -80,6 +80,11 @@ app.use((req, res, next) => {
     if (isMcpRequest(req)) {
         return mcpLimiter(req, res, next);
     }
+    // Agents' calls all arrive from this server's own MCP endpoint, so counted by address every
+    // user's agents would share one allowance. These two limit per user instead (their routers).
+    if (/^\/api\/(agent|apps)(\/|$)/.test(req.path)) {
+        return next();
+    }
     if (req.method === 'POST') {
         return postApiLimiter(req, res, next);
     }
@@ -122,6 +127,10 @@ require("./services/gmailExpenses/scheduler").start();
 
 // Telegram: link a chat to an account (quick capture, reminders, budget alerts).
 app.use("/api/integrations/telegram", require("./routes/telegram"));
+
+// AI agents connected over MCP: rulebook, shared memory, Agent Desk; and mini apps.
+app.use("/api/agent", require("./routes/agent"));
+app.use("/api/apps", require("./routes/apps"));
 
 app.use("/gpt", aiGptRoutes);
 app.use("/api/tradebook", tradebookRoutes);

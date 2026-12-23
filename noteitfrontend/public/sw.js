@@ -61,6 +61,8 @@ const API_READS = [
     /^\/api\/users\/(info|verifytoken)$/, // verifytoken: the sign-in page's "already signed in?" check
     /^\/api\/remainders$/,
     /^\/api\/expenses(\/(summary|drafts|budgets))?$/, // the Home page reads these too
+    /^\/api\/agent\/(desk|rules|memories)$/,
+    new RegExp(`^/api/apps(/${NOTE_ID})?$`), // My apps, and one app with its latest entries
 ];
 // Fields of a plain text edit. Pin, archive and colour are toggles on the server, so replaying
 // one later could flip it back: those requests are never queued.
@@ -687,6 +689,14 @@ self.addEventListener('push', function (event) {
         options.renotify = true;
     }
 
+    // An agent's question: its answers are the buttons (only sent when there are one or two).
+    if (extra.questionId) {
+        options.data.questionId = extra.questionId;
+        if (Array.isArray(data.actions)) options.actions = data.actions;
+        options.tag = 'question-' + extra.questionId;
+        options.requireInteraction = true;
+    }
+
     event.waitUntil(
         self.registration.showNotification(data.title, options)
     );
@@ -730,6 +740,25 @@ self.addEventListener('notificationclick', function (event) {
                     if (!res.ok) throw new Error('Reminder ' + action + ' failed: ' + res.status);
                 })
                 .catch(() => openApp('/notesv2?view=reminders'))
+        );
+        return;
+    }
+
+    if (data.questionId && /^answer\d$/.test(action)) {
+        // Sent as the user (the session cookie). If it can't be — signed out, offline, already
+        // answered or expired — the Agents page opens and shows where the question stands.
+        event.notification.close();
+        event.waitUntil(
+            fetch('/api/agent/questions/' + encodeURIComponent(data.questionId) + '/answer', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ option: Number(action.slice(6)) }),
+            })
+                .then((res) => {
+                    if (!res.ok) throw new Error('Answer failed: ' + res.status);
+                })
+                .catch(() => openApp(data.url))
         );
         return;
     }

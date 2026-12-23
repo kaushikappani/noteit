@@ -14,8 +14,10 @@ import {
     PencilSquare,
     PiggyBank,
     PinAngleFill,
+    Robot,
     Stars,
     Wallet2,
+    Window,
 } from 'react-bootstrap-icons';
 import Header from '../components/Header';
 import PullToRefresh from '../components/PullToRefresh';
@@ -26,7 +28,11 @@ import { getDrafts, getGmailStatus } from '../components/expenses/gmailApi';
 import { BUDGET_CATEGORIES, formatINR, localTimezone, pctChange } from '../components/expenses/expenseUtils';
 import { editedLabel, noteTitle, plainText } from '../components/notesv2/noteUtils';
 import { announceRemindersChanged, byDue, formatRelative, isPlace, reminderWhen } from '../components/notesv2/reminderUtils';
+import QuestionCard from '../components/agents/QuestionCard';
+import { getApps, getDesk } from '../components/agents/agentsApi';
+import { AppLink } from './MyApps';
 import './Home.css';
+import './hub.css';
 
 /*
  * Home (/home): the day at a glance — quick actions, what's due, this month's spending against
@@ -59,6 +65,8 @@ const QUICK_ACTIONS = [
     { to: '/expensetracker?add=1', label: 'Add expense', icon: CurrencyRupee, cls: 'expense' },
     { to: '/notesv2?view=reminders&new=1', label: 'Reminder', icon: Alarm, cls: 'reminder' },
     { to: '/genai', label: 'Ask AI', icon: Stars, cls: 'ai' },
+    { to: '/agents', label: 'Agents', icon: Robot, cls: 'agents' },
+    { to: '/apps', label: 'My apps', icon: Window, cls: 'apps' },
 ];
 
 const Card = ({ title, icon: Icon, to, linkLabel = 'See all', children, className = '' }) => (
@@ -94,6 +102,9 @@ const Home = () => {
     const [month, setMonth] = useState({ summary: null, budgets: null, error: null });
     const [drafts, setDrafts] = useState(null); // null: Gmail not linked / off
     const [portfolio, setPortfolio] = useState({ overall: null, count: 0, loading: true, error: null });
+    const [desk, setDesk] = useState(null);
+    const [deskError, setDeskError] = useState(null);
+    const [apps, setApps] = useState([]);
     const [busyId, setBusyId] = useState(null);
     const mounted = useRef(true);
 
@@ -152,6 +163,14 @@ const Home = () => {
         }
     }, []);
 
+    // Extras: when they can't load, their cards just aren't there.
+    const loadAgents = useCallback(async () => {
+        const [d, a] = await Promise.allSettled([getDesk(), getApps()]);
+        if (!mounted.current) return;
+        if (d.status === 'fulfilled') setDesk(d.value);
+        if (a.status === 'fulfilled') setApps(a.value.apps);
+    }, []);
+
     // Live prices make this the slow one: it loads on its own and the card waits for it.
     const loadPortfolio = useCallback(async () => {
         setPortfolio((p) => ({ ...p, loading: true, error: null }));
@@ -168,8 +187,8 @@ const Home = () => {
     const loadAll = useCallback(() => {
         setNow(new Date());
         loadPortfolio();
-        return Promise.all([loadNotes(), loadReminders(), loadMonth(), loadDrafts()]);
-    }, [loadNotes, loadReminders, loadMonth, loadDrafts, loadPortfolio]);
+        return Promise.all([loadNotes(), loadReminders(), loadMonth(), loadDrafts(), loadAgents()]);
+    }, [loadNotes, loadReminders, loadMonth, loadDrafts, loadAgents, loadPortfolio]);
 
     useEffect(() => {
         mounted.current = true;
@@ -281,6 +300,25 @@ const Home = () => {
                 </nav>
 
                 <div className="hm-grid">
+                    {/* ------------------------------------------------ agents: only when something is going on */}
+                    {desk && desk.questions.length + desk.working.length + desk.queued.length > 0 && (
+                        <Card title={desk.questions.length ? 'Agents need you' : 'Agents'} icon={Robot} to="/agents" linkLabel="Agent Desk">
+                            {deskError && <p className="hm-error" role="alert">{deskError}</p>}
+                            {desk.questions.slice(0, 2).map((q) => (
+                                <div key={q._id} style={{ marginBottom: 8 }}>
+                                    <QuestionCard question={q} onAnswered={() => { setDeskError(null); loadAgents(); }} onError={(message) => { setDeskError(message); loadAgents(); }} />
+                                </div>
+                            ))}
+                            <p className="hm-empty">
+                                {[
+                                    desk.questions.length > 2 && `${desk.questions.length - 2} more question${desk.questions.length === 3 ? '' : 's'}`,
+                                    desk.working.length > 0 && `${desk.working.length} in progress`,
+                                    desk.queued.length > 0 && `${desk.queued.length} waiting`,
+                                ].filter(Boolean).join(' · ')}
+                            </p>
+                        </Card>
+                    )}
+
                     {/* ------------------------------------------------ reminders */}
                     <Card title="Reminders" icon={BellFill} to="/notesv2?view=reminders" className={due.overdue ? 'hm-attention' : ''}>
                         {reminders.items === null ? (
@@ -419,6 +457,15 @@ const Home = () => {
                             </ul>
                         )}
                     </Card>
+
+                    {/* ------------------------------------------------ my apps */}
+                    {apps.length > 0 && (
+                        <Card title="My apps" icon={Window} to="/apps" linkLabel="All apps">
+                            <div className="hub-in-sheet hm-apps">
+                                {apps.slice(0, 3).map((a) => <AppLink key={a._id} app={a} />)}
+                            </div>
+                        </Card>
+                    )}
 
                     {/* ------------------------------------------------ portfolio */}
                     <Card title="Portfolio" icon={PiggyBank} to="/stock/portfolio" linkLabel="Portfolio">

@@ -84,7 +84,7 @@ async function takePendingRequest(id) {
 
 // ─── Authorization codes ─────────────────────────────────────────────────────
 
-async function createAuthorizationCode(pending, userId) {
+async function createAuthorizationCode(pending, userId, { access } = {}) {
     const code = randomToken(32);
     await client.v4.set(
         CODE_PREFIX + sha256hex(code),
@@ -96,6 +96,7 @@ async function createAuthorizationCode(pending, userId) {
             scope: pending.scope,
             resource: pending.resource,
             userId: String(userId),
+            access, // the level picked on the consent page
         }),
         { PX: CODE_TTL_MS }
     );
@@ -134,6 +135,7 @@ async function redeemAuthorizationCode({ code, oauthClient, redirectUri, codeVer
         scope: record.scope,
         resource: record.resource,
         oauthClient,
+        access: record.access,
     });
 }
 
@@ -144,7 +146,7 @@ async function redeemAuthorizationCode({ code, oauthClient, redirectUri, codeVer
  * starts a connection the user can see and disconnect on the Profile page; a
  * refresh continues the existing one.
  */
-async function issueTokens({ clientId, userId, scope, resource, oauthClient, connId }) {
+async function issueTokens({ clientId, userId, scope, resource, oauthClient, connId, access }) {
     const jwtToken = await getOrCreateMcpToken(userId);
 
     if (!connId) {
@@ -153,6 +155,7 @@ async function issueTokens({ clientId, userId, scope, resource, oauthClient, con
             clientId,
             clientName: (oauthClient && oauthClient.client_name) || null,
             clientUri: (oauthClient && oauthClient.client_uri) || null,
+            access,
             expiresAt: Date.now() + REFRESH_TTL_MS,
         });
     } else {
@@ -223,6 +226,7 @@ async function refreshTokens({ refreshToken, oauthClient, resource, resourceMatc
                 clientId: record.clientId,
                 clientName: oauthClient.client_name || null,
                 clientUri: oauthClient.client_uri || null,
+                access: "full", // from before access levels: keeps what it had
                 expiresAt: Date.now() + REFRESH_TTL_MS,
             });
             if (grant) {

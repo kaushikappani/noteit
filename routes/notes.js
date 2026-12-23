@@ -5,6 +5,7 @@ const { cancelReminder } = require("../functions/remainderJobs");
 const asyncHandler = require("express-async-handler");
 const jwt = require("jsonwebtoken");
 const { protect, stockProtect } = require("../middleware/protect");
+const { agentName } = require("../middleware/agent");
 const client = require("../middleware/redis");
 const util = require('util');
 const {
@@ -150,7 +151,7 @@ router.route("/create").post(
             throw new Error("Labels must be a list of text");
         } else {
             if (req.user.verified === true) {
-                const note = new Note({ user: req.user._id, title, category, content, labels });
+                const note = new Note({ user: req.user._id, title, category, content, labels, lastAgent: agentName(req) });
                 const createdNote = await note.save();
                 createdNote.user = null;
                 await invalidateNoteLists(req.user._id);
@@ -402,6 +403,8 @@ router.route("/:id").put(
                     await noteHistory.save();
                 }
             }
+            // Whoever last changed the words; a pin or a colour doesn't count.
+            if ((title && title !== note.title) || (content && content !== note.content)) note.lastAgent = agentName(req);
             note.title = title || note.title;
             note.content = content || note.content;
             note.category = category || note.category;

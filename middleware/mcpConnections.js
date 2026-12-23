@@ -2,12 +2,16 @@
  * MCP connections: one entry per AI app a user has signed in to Noteit with,
  * so the Profile page can list them and disconnect any one of them.
  *
- *   mcp_conn:<userId>       hash  connId -> { id, kind, clientId, clientName, clientUri, createdAt, expiresAt }
+ *   mcp_conn:<userId>       hash  connId -> { id, kind, clientId, clientName, clientUri, access, createdAt, expiresAt }
  *   mcp_conn_seen:<userId>  hash  connId -> last time a token of it was used (ms)
  *
  * kind "oauth"  — a client that signed in through /oauth (ChatGPT, Claude, …);
  *                 one connection per authorization, surviving token refreshes.
  * kind "device" — the start_login / check_login browser flow.
+ *
+ * `access` is what the app may do, enforced on every tool call (mcp-server/src/access.js):
+ * "read", "write" (add and edit) or "full" (also delete and share). New connections get "write"
+ * unless the user picks otherwise; ones made before levels existed have none and count as "full".
  *
  * Every grant and refresh token carries its connId, and both the grant store
  * and the refresh endpoint check the connection still exists before honouring
@@ -25,6 +29,9 @@ const KEY_TTL_MS = 400 * 24 * 60 * 60 * 1000;
 // Writing "last used" on every token check would be a Redis write per request.
 const SEEN_RESOLUTION_MS = 5 * 60 * 1000;
 
+const ACCESS_LEVELS = ["read", "write", "full"];
+const isAccess = (v) => ACCESS_LEVELS.includes(v);
+
 const isUserId = (id) => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id);
 const isConnId = (id) => typeof id === "string" && /^mc_[A-Za-z0-9_-]{16,40}$/.test(id);
 
@@ -36,12 +43,12 @@ function parse(raw) {
     }
 }
 
-async function createConnection(userId, { kind, clientId = null, clientName = null, clientUri = null, expiresAt }) {
+async function createConnection(userId, { kind, clientId = null, clientName = null, clientUri = null, access, expiresAt }) {
     userId = String(userId);
     if (!isUserId(userId)) throw new Error("Invalid user id for MCP connection");
     const id = `mc_${crypto.randomBytes(16).toString("base64url")}`;
     const now = Date.now();
-    const record = { id, kind, clientId, clientName, clientUri, createdAt: now, expiresAt: expiresAt || now + KEY_TTL_MS };
+    const record = { id, kind, clientId, clientName, clientUri, access: isAccess(access) ? access : "write", createdAt: now, expiresAt: expiresAt || now + KEY_TTL_MS };
     await client.v4.hSet(CONN_PREFIX + userId, id, JSON.stringify(record));
     await client.v4.hSet(SEEN_PREFIX + userId, id, String(now));
     await client.v4.pExpire(CONN_PREFIX + userId, KEY_TTL_MS);
@@ -60,6 +67,15 @@ async function getConnection(userId, connId) {
         return null;
     }
     return record;
+}
+
+/** Change what a connection may do. Open MCP sessions pick it up within a minute. */
+async function setAccess(userId, connId, access) {
+    if (!isAccess(access)) return false;
+    const record = await getConnection(userId, connId);
+    if (!record) return false;
+    await client.v4.hSet(CONN_PREFIX + String(userId), connId, JSON.stringify({ ...record, access }));
+    return true;
 }
 
 async function touchConnection(userId, connId) {
@@ -98,7 +114,7 @@ async function listConnections(userId) {
             await removeConnection(userId, id);
             continue;
         }
-        live.push({ ...record, lastUsedAt: Number((seen || {})[id]) || record.createdAt });
+        live.push({ ...record, access: record.access || "full", lastUsedAt: Number((seen || {})[id]) || record.createdAt });
     }
     return live.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
@@ -118,6 +134,8 @@ async function removeAllConnections(userId) {
 }
 
 module.exports = {
+    isAccess,
+    setAccess,
     createConnection,
     getConnection,
     touchConnection,

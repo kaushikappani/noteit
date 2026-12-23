@@ -287,7 +287,7 @@ function mountOAuth(app) {
         if (!pending) {
             return res.status(400).json({ message: "This sign-in request has expired. Start the connection again from your app." });
         }
-        const code = await tokens.createAuthorizationCode(pending, req.user._id);
+        const code = await tokens.createAuthorizationCode(pending, req.user._id, { access: (req.body || {}).access });
         log(`user ${req.user._id} approved ${pending.clientId}`);
         res.set("Cache-Control", "no-store").json({
             redirect: withQuery(pending.redirectUri, { code, state: pending.state, iss: pending.issuer }),

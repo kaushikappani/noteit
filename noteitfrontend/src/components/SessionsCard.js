@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { useHistory } from 'react-router';
 import './css/sessions.css';
+import { ACCESS_LEVELS } from './agents/AccessPicker';
 
 const config = { withCredentials: true };
 
@@ -62,10 +63,24 @@ const SessionsCard = () => {
         }
     };
 
+    const changeAccess = async (id, access) => {
+        setBusy(id);
+        try {
+            await axios.put(`/api/users/sessions/${encodeURIComponent(id)}/access`, { access }, { ...config, headers: { 'Content-Type': 'application/json' } });
+            setError(null);
+            await load();
+        } catch (e) {
+            await load();
+            setError((e.response && e.response.data && e.response.data.message) || e.message);
+        } finally {
+            setBusy(null);
+        }
+    };
+
     return (
         <section className="ss-card" aria-labelledby="ss-title">
             <h3 id="ss-title" className="ss-title">Where you're signed in</h3>
-            <p className="ss-sub">Sign out a device or disconnect an AI app you no longer use. AI apps lose access within a minute.</p>
+            <p className="ss-sub">Sign out a device or disconnect an AI app you no longer use. Choose what each AI app may do. Changes reach it within a minute.</p>
 
             {error && <p className="ss-error" role="alert">{error}</p>}
             {!data && !error && <p className="ss-empty">Loading…</p>}
@@ -115,7 +130,7 @@ const SessionsCard = () => {
                     ) : (
                         <ul className="ss-list">
                             {data.apps.map((a) => (
-                                <li key={a.id} className="ss-row">
+                                <li key={a.id} className="ss-row ss-app">
                                     <span className="ss-icon" aria-hidden="true">🤖</span>
                                     <div className="ss-info">
                                         <div className="ss-name">
@@ -125,6 +140,17 @@ const SessionsCard = () => {
                                         <div className="ss-meta">
                                             {a.site ? `${a.site} · ` : ''}Connected {formatDate(a.connectedAt)} · Last used {timeAgo(a.lastUsedAt)}
                                         </div>
+                                        <select
+                                            className="hub-input ss-access"
+                                            aria-label={`What ${a.name} may do`}
+                                            value={a.access}
+                                            disabled={busy === a.id}
+                                            onChange={(e) => changeAccess(a.id, e.target.value)}
+                                        >
+                                            {ACCESS_LEVELS.map(([level, name]) => (
+                                                <option key={level} value={level}>{level === 'full' ? 'Everything (delete, share)' : name}</option>
+                                            ))}
+                                        </select>
                                     </div>
                                     <button
                                         type="button"
