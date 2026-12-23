@@ -6,6 +6,7 @@ const moment = require("moment-timezone");
 const { DiscoverPage, DiscoverProfile } = require("../../config/agentModels");
 const { cleanPage, withoutRepeats, briefFrom } = require("../../functions/discover");
 const writer = require("./writer");
+const { withPictures } = require("./pictures");
 
 const MAX_PAGES_A_DAY = 12; // from all AIs together
 const OWN_PAGES_A_DAY = 3; // by NoteIt's own AI, failed ones too: each costs the owner searches and a long answer
@@ -53,9 +54,18 @@ async function publish(userId, raw, by, canOpen) {
     if (!stories.length) {
         return { status: 409, error: `Nothing new on this page: ${leftOut.slice(0, 5).map((s) => `“${s.title}”: ${s.reason}`).join("; ")}. Find other stories.` };
     }
-    const saved = await DiscoverPage.create({ user: userId, day, by, title: page.title, intro: page.intro, stories });
+    const saved = await DiscoverPage.create({ user: userId, day, by, title: page.title, intro: page.intro, stories: await withPictures(stories), pictured: true });
     if (profile.writeError) await DiscoverProfile.updateOne({ user: userId }, { $set: { writeError: null } }); // there is a page after all
     return { page: saved.toObject(), leftOut };
+}
+
+/** Look up the pictures of a page from before NoteIt did that. They show the next time it is opened. */
+async function addPictures(pageId) {
+    const page = await DiscoverPage.findOneAndUpdate({ _id: pageId, pictured: { $ne: true } }, { $set: { pictured: true } }).lean();
+    if (!page) return;
+    for (const { _id, image } of await withPictures(page.stories)) {
+        if (image) await DiscoverPage.updateOne({ _id: pageId, "stories._id": _id }, { $set: { "stories.$.image": image } });
+    }
 }
 
 const isWriting = (profile) => !!profile.writingAt && Date.now() - new Date(profile.writingAt).getTime() < STALE_WRITE_MS;
@@ -101,4 +111,4 @@ async function startWriting(userId, { about = "" } = {}) {
     return { done: work().catch((e) => { console.error("[discover]", e); return false; }) };
 }
 
-module.exports = { timeZone, today, pagesOf, withText, profileOf, briefOf, publish, startWriting, isWriting, ownLeft };
+module.exports = { timeZone, today, pagesOf, withText, profileOf, briefOf, publish, addPictures, startWriting, isWriting, ownLeft };

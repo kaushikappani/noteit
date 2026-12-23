@@ -128,6 +128,7 @@ const discoverPageModel = mongoose.Schema({
     intro: { type: String, default: "", maxlength: 400 },
     // The user took the page away. Kept until it expires, so its stories don't come back.
     removed: { type: Boolean, default: false },
+    pictured: { type: Boolean, default: false }, // its stories' pictures have been looked up
     stories: [{
         type: { type: String, required: true },
         size: { type: String, required: true },

@@ -22,15 +22,15 @@ export const Kicker = ({ story }) => (
 );
 
 /** One story on the page. `span`: its columns on a phone and on a wide screen; `row`: the short form in lists. */
-const StoryCard = ({ story, by, span, row = false, onOpen }) => (
+const StoryCard = ({ story, by, span = [], row = false, onOpen }) => (
     <button
         type="button"
         data-story={story._id}
-        className={`dsc-card ${row ? "is-row" : `is-${story.size} is-${story.type}`}`}
-        style={{ "--tint": tintOf(story.topic), ...(span ? { "--sp": span[0], "--sw": span[1] } : {}) }}
+        className={`dsc-card ${row ? "is-row" : `is-${story.size} is-${story.type}`} ${span[0] === 1 ? "narrow-phone" : ""} ${span[1] === 1 ? "narrow-wide" : ""}`}
+        style={{ "--tint": tintOf(story.topic), "--sp": span[0], "--sw": span[1] }}
         onClick={() => onOpen(story)}
     >
-        {!row && story.size !== "small" && story.image && <Picture src={story.image} className="dsc-pic" />}
+        {!row && story.image && <Picture src={story.image} className="dsc-pic" />}
         <span className="dsc-words">
             <span className="dsc-top">
                 <Kicker story={story} />

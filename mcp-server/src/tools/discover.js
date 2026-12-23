@@ -9,7 +9,7 @@ const STORY = {
       description:
         "story: something from the web. number: one striking figure, in `value`. quote: exact words, in `title`, said by `by`. note: about one of the user's own notes, with its `note_id`. idea: your own suggestion or question; the page says it comes from you. The first three need a `source`.",
     },
-    size: { type: "string", enum: ["big", "medium", "small"], description: "How much room it gets. One big, two or three medium, the rest small looks best." },
+    size: { type: "string", enum: ["big", "medium", "small"], description: "How much room it gets. One big, two or three medium, the rest small looks best, with the big one from a page that has a picture." },
     topic: { type: "string", description: "One to three words, e.g. Electric cars. Use the user's own wording for an interest: NoteIt learns from it what they like." },
     title: { type: "string", description: "The headline, up to 140 characters (a quote: 300)" },
     summary: { type: "string", description: "One or two sentences, shown on the page (max 400 characters)" },
@@ -21,7 +21,7 @@ const STORY = {
       properties: { name: { type: "string", description: "e.g. Reuters" }, url: { type: "string", description: "Full https address" } },
       required: ["url"],
     },
-    image: { type: "string", description: "Address of a picture that belongs to the story (https). Leave out when unsure." },
+    image: { type: "string", description: "Address of a picture that belongs to the story (https). Usually leave it out: NoteIt then shows the article's own preview picture." },
     value: { type: "string", description: "For a number, with its unit: 42%, ₹1.4 lakh crore" },
     by: { type: "string", description: "For a quote: who said it" },
     note_id: { type: "string", description: "For a note: its id from get_notes" },

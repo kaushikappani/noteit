@@ -21,7 +21,7 @@ const { browserOnly, rejectCrossSite, requireJson, userRateLimit } = require("..
 const { agentName, agentOnly } = require("../middleware/agent");
 const redis = require("../middleware/redis");
 const { cleanTopics, line, topicsFrom, noticed, unreadFrom } = require("../functions/discover");
-const { pagesOf, withText, profileOf, briefOf, publish, startWriting, isWriting, ownLeft } = require("../services/discover/pages");
+const { pagesOf, withText, profileOf, briefOf, publish, addPictures, startWriting, isWriting, ownLeft } = require("../services/discover/pages");
 const writer = require("../services/discover/writer");
 
 const router = express.Router();
@@ -53,6 +53,7 @@ router.get("/", h(async (req, res) => {
     await DiscoverProfile.updateOne({ user }, { $set: { lastVisit: new Date() } }, { upsert: true });
     const [profile, pages] = await Promise.all([profileOf(user), pagesOf(user)]);
     const [page = null] = shown(pages);
+    if (page && !page.pictured) addPictures(page._id).catch((e) => console.error("[discover] pictures failed:", e && e.message));
     const [stories, unread] = await Promise.all([withText(page ? page.stories : []), withText(unreadFrom(pages, page && page._id))]);
     res.json({
         page: page && present({ ...page, stories }),

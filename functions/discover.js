@@ -16,6 +16,7 @@ const SIZES = ["big", "medium", "small"];
 const MAX_STORIES = 12;
 const MAX_TOPICS = 30;
 const TOPIC_CHARS = 40;
+const IMAGE_URL_CHARS = 1000;
 /** A story nobody has looked at stays on offer this long. */
 const UNREAD_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -84,8 +85,8 @@ function cleanStory(raw, n) {
     }
     if (OUTSIDE.includes(type) && !story.source) return fail("it needs a source (name and url), so the user can check it.");
     if (raw.image) {
-        const image = cleanUrl(raw.image, 600);
-        if (!image) return fail("its image must be a full https address (600 characters at most).");
+        const image = cleanUrl(raw.image, IMAGE_URL_CHARS);
+        if (!image) return fail("its image must be a full https address.");
         story.image = image;
     }
     if (type === "note") {
@@ -225,4 +226,4 @@ function briefFrom(profile, pages, { today, timeZone, now = Date.now() }) {
     };
 }
 
-module.exports = { TYPES, OUTSIDE, SIZES, MAX_STORIES, words, line, cleanUrl, cleanPage, cleanTopics, withoutRepeats, unreadFrom, topicsFrom, noticed, briefFrom };
+module.exports = { TYPES, OUTSIDE, SIZES, MAX_STORIES, IMAGE_URL_CHARS, words, line, cleanUrl, cleanPage, cleanTopics, withoutRepeats, unreadFrom, topicsFrom, noticed, briefFrom };

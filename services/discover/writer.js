@@ -13,6 +13,7 @@ const { createHttpSearch } = require("../../marketdesk/llm/search/httpSearch");
 const { parseJsonLoose } = require("../../marketdesk/llm/json");
 const { env } = require("../../marketdesk/config/settings");
 const { words, cleanUrl, OUTSIDE } = require("../../functions/discover");
+const { pictureOf } = require("./pictures");
 
 const SEARCHES = 4;
 const RECENT_DAYS = 4;
@@ -124,6 +125,7 @@ const RULES = [
     "Use only facts in the material. Never add a fact, figure, date or quote that isn't there. If the material is thin, write fewer stories.",
     "Every story, number and quote names the one source it comes from by number. Prefer sources that are news or official sites.",
     "Pick 5 to 8 pieces: exactly one big (the most interesting to this reader), two or three medium, the rest small. Mix the topics and put them in reading order.",
+    "Sources marked (picture) come with one. Take the big story from such a source, and the medium ones where the material allows.",
     "At most one number, one quote and one idea. A quote must be word for word in the material. An idea is a suggestion or question of your own that follows from today's stories.",
     "Skip anything in alreadySeen or stillUnread, the same news told again included, and everything about the topics in leaveOut.",
     "Write calmly and clearly in English, without hype or clickbait. Give dates where they matter. Plain text only, no Markdown.",
@@ -154,6 +156,12 @@ async function write(brief, about = "") {
         throw new Error(`no material to write from: ${failed ? String(failed.reason && failed.reason.message).slice(0, 200) : "the search found nothing"}`);
     }
 
+    // Known before the page is laid out, so that the stories with a picture can get the room.
+    await Promise.all(sources.map(async (s) => {
+        s.url = await realUrl(s.url);
+        s.image = await pictureOf(s.url);
+    }));
+
     const { interests, leaveOut, topics, askedForMoreLike, askedForLessLike, alreadySeen, stillUnread } = brief;
     const { text } = await getProvider().chat({
         system: RULES,
@@ -163,7 +171,7 @@ async function write(brief, about = "") {
                 `Today is ${brief.today}.${about ? ` The reader asked for a page about: ${about}` : ""}`,
                 `# The reader\n${JSON.stringify({ interests, leaveOut, topics, askedForMoreLike, askedForLessLike, alreadySeen, stillUnread })}`,
                 ...material.map((m) => `# Material: ${m.topic}\n${m.text}`),
-                `# Sources\n${sources.map((s, i) => `[S${i + 1}] ${s.name}`).join("\n")}`,
+                `# Sources\n${sources.map((s, i) => `[S${i + 1}] ${s.name}${s.image ? " (picture)" : ""}`).join("\n")}`,
             ].join("\n\n"),
         }],
         responseFormat: { json: PAGE_SCHEMA },
@@ -180,13 +188,12 @@ async function write(brief, about = "") {
     return {
         title: page.title,
         intro: page.intro,
-        stories: await Promise.all(stories.map(async ({ source, ...s }) => {
+        stories: stories.map(({ source, ...s }) => {
             if (!OUTSIDE.includes(s.type)) return s;
-            const { name, url } = sources[source - 1];
-            const real = await realUrl(url);
+            const { name, url, image } = sources[source - 1];
             // Google names the site ("reuters.com"), other searches the article: then the site's own address says it better.
-            return { ...s, source: { name: /^[\w.-]+\.[a-z]{2,}$/i.test(name) ? name : undefined, url: real } };
-        })),
+            return { ...s, image: s.type === "story" ? image : undefined, source: { name: /^[\w.-]+\.[a-z]{2,}$/i.test(name) ? name : undefined, url } };
+        }),
     };
 }
 

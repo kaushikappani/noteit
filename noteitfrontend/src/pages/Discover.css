@@ -87,14 +87,21 @@
 .dsc-card.is-big .dsc-title { font-size: 1.5rem; line-height: 1.22; }
 .dsc-card.is-big .dsc-summary { font-size: 0.96rem; }
 .dsc-card.is-big .dsc-value { font-size: 2.8rem; }
-.dsc-card.is-medium { gap: 12px; }
-.dsc-card.is-medium .dsc-pic { order: 1; width: 92px; height: 92px; border-radius: 12px; }
+/* beside the words; above them when the story has one column only (a small one alone in its row has more) */
+.dsc-card.is-medium, .dsc-card.is-small { gap: 12px; }
+.dsc-card.is-medium .dsc-pic, .dsc-card.is-small .dsc-pic { order: 1; width: 92px; height: 92px; border-radius: 12px; }
 .dsc-card.is-medium .dsc-title { font-size: 1.12rem; }
 .dsc-card.is-quote .dsc-title { font-style: italic; font-weight: 400; }
 .dsc-card.is-idea { border-style: dashed; background: none; }
 .dsc-card.is-row { width: 100%; }
 
+@media (max-width: 719.98px) {
+  .dsc-card.narrow-phone { flex-direction: column; }
+  .dsc-card.narrow-phone .dsc-pic { order: 0; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+}
 @media (min-width: 720px) {
+  .dsc-card.narrow-wide { flex-direction: column; }
+  .dsc-card.narrow-wide .dsc-pic { order: 0; width: 100%; height: auto; aspect-ratio: 16 / 9; }
   .dsc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .dsc-card { grid-column: span var(--sw, 4); }
   .dsc-mast h1 { font-size: 2.8rem; }
