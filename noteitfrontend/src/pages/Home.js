@@ -21,6 +21,8 @@ import {
 } from 'react-bootstrap-icons';
 import Header from '../components/Header';
 import PullToRefresh from '../components/PullToRefresh';
+import InstallCard from '../components/InstallCard';
+import primeKeyboard from '../utils/primeKeyboard';
 import useRefreshOnReturn from '../utils/useRefreshOnReturn';
 import { ensureUserInfo } from '../utils/session';
 import { getBudgets } from '../components/expenses/expensesApi';
@@ -290,7 +292,7 @@ const Home = () => {
 
                 <nav className="hm-actions" aria-label="Quick actions">
                     {QUICK_ACTIONS.map(({ to, label, icon: Icon, cls }) => (
-                        <Link key={to} to={to} className={`hm-action ${cls}`}>
+                        <Link key={to} to={to} className={`hm-action ${cls}`} onClick={cls === 'note' ? primeKeyboard : undefined}>
                             <span className="hm-action-icon" aria-hidden="true">
                                 <Icon />
                             </span>
@@ -298,6 +300,8 @@ const Home = () => {
                         </Link>
                     ))}
                 </nav>
+
+                <InstallCard />
 
                 <div className="hm-grid">
                     {/* ------------------------------------------------ agents: only when something is going on */}
@@ -437,7 +441,7 @@ const Home = () => {
                         {notes.items === null ? (
                             notes.error ? <p className="hm-error">{notes.error}</p> : <Skeleton lines={4} />
                         ) : !noteLists.total ? (
-                            <p className="hm-empty">No notes yet. <Link to="/notesv2?new=1">Write the first one</Link></p>
+                            <p className="hm-empty">No notes yet. <Link to="/notesv2?new=1" onClick={primeKeyboard}>Write the first one</Link></p>
                         ) : (
                             <ul className="hm-list">
                                 {[...noteLists.pinned, ...noteLists.recent].map((n) => (

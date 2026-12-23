@@ -3,6 +3,7 @@ import Modal from '@mui/material/Modal';
 import axios from 'axios';
 import Notification from './Notification';
 import { categoryColor, cleanAmount, formatINR, KNOWN_CATEGORIES, localISODate, MAX_AMOUNT } from './expenses/expenseUtils';
+import useBackClose from '../hooks/useBackClose';
 import ReceiptScan from './expenses/ReceiptScan';
 import MessageImport from './expenses/MessageImport';
 import './expenses/addExpense.css';
@@ -195,6 +196,7 @@ const AddExpense = ({ fetchExpenses, children, request = null }) => {
     const handleClose = () => {
         if (!saving) setOpen(false);
     };
+    useBackClose(open, handleClose);
 
     const save = async (addAnother) => {
         setTouched(true);

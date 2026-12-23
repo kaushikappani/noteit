@@ -2,6 +2,7 @@ import React, { useRef } from "react";
 import Modal from "@mui/material/Modal";
 import { XLg } from "react-bootstrap-icons";
 import useKeyboardInset from "../../hooks/useKeyboardInset";
+import useBackClose from "../../hooks/useBackClose";
 
 let sheetCount = 0;
 
@@ -18,6 +19,7 @@ const Sheet = ({ open, onClose, title, subtitle, children, footer, busy = false,
     const close = () => {
         if (!busy) onClose();
     };
+    useBackClose(open, close);
 
     return (
         <Modal

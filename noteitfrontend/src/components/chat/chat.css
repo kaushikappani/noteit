@@ -717,7 +717,7 @@ body.nit-has-tabbar .nit-ask--page .nit-ask-composer,
 
 /* Touch: 16px text stops iOS zooming into the box; larger targets. */
 @media (pointer: coarse) {
-  .nit-ask-input {
+  .nit-ask .nit-ask-input {
     font-size: 16px;
   }
   .nit-ask-send {

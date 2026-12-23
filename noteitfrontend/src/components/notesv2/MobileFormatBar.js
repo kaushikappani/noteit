@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import Menu from "@mui/material/Menu";
-import MenuItem from "@mui/material/MenuItem";
+import { createPortal } from "react-dom";
 import {
     ArrowClockwise,
     ArrowCounterclockwise,
-    KeyboardFill,
+    Fonts,
     Link45deg,
     ListCheck,
     ListOl,
@@ -13,7 +12,6 @@ import {
     TextIndentLeft,
     TextIndentRight,
     TypeBold,
-    TypeH1,
     TypeItalic,
     TypeStrikethrough,
     TypeUnderline,
@@ -21,8 +19,9 @@ import {
 import FormatMorePanel from "./FormatMorePanel";
 
 /*
- * The phone formatting bar for the Notes v2 editor: one scrolling row of thumb-sized buttons
- * docked at the bottom of what is visible — above the on-screen keyboard when it is up.
+ * The phone formatting bar for the Notes v2 editor: one scrolling row of thumb-sized buttons at
+ * the bottom of the note's screen, which ends at the keyboard (hooks/useNoteScreen.js). It shows
+ * only while the note's text is being typed in; undo and redo go to the app bar at the top.
  * SunEditor's own toolbar (two rows of small buttons under the title) is hidden on phones
  * (NotesV2.css).
  *
@@ -34,9 +33,9 @@ import FormatMorePanel from "./FormatMorePanel";
  *
  * Two things phones need that a desktop toolbar doesn't:
  *  - the caret must stay put. A tap on the bar is swallowed (no focus change), and when the
- *    editor has lost focus anyway (the title, the keyboard was hidden, the text-style menu) the
- *    last caret position the bar saw is restored before the command runs — SunEditor's own
- *    fallback is the start of the note, which is where the caret was jumping to;
+ *    editor has lost focus anyway (the link dialog, say) the last caret position the bar saw is
+ *    restored before the command runs — SunEditor's own fallback is the start of the note, which
+ *    is where the caret was jumping to;
  *  - a swipe across the bar scrolls it and must not press the button under the finger.
  */
 
@@ -49,8 +48,6 @@ const FORMATS = [
 const SWIPE_PX = 10;
 // A mouse event this soon after a touch is the browser repeating the tap.
 const TOUCH_ECHO_MS = 700;
-// After focus changes the keyboard animates for a moment; keep measuring until it settles.
-const SETTLE_MS = 900;
 
 const noEvent = (target) => ({ target, preventDefault() {}, stopPropagation() {} });
 const hasClass = (el, cls) => !!el && el.classList.contains(cls);
@@ -73,57 +70,10 @@ function readState(core) {
     };
 }
 
-/**
- * The bottom edge of the visible part of the page, in layout-viewport pixels: where the bar
- * belongs. Mobile browsers don't shrink the page for the keyboard; the visual viewport says how
- * much is covered and how far it is panned. Re-measured on every viewport, scroll and focus
- * change, and for a moment after each while the keyboard animates.
- */
-function useVisibleBottom() {
-    const [bottom, setBottom] = useState(() => window.innerHeight);
-    useEffect(() => {
-        const vv = window.visualViewport;
-        let raf = 0;
-        let until = 0;
-        const measure = () => setBottom(Math.round(vv ? vv.offsetTop + vv.height : window.innerHeight));
-        const tick = () => {
-            measure();
-            if (Date.now() < until) raf = requestAnimationFrame(tick);
-        };
-        const settle = () => {
-            until = Date.now() + SETTLE_MS;
-            cancelAnimationFrame(raf);
-            raf = requestAnimationFrame(tick);
-        };
-        measure();
-        if (vv) {
-            vv.addEventListener("resize", settle);
-            vv.addEventListener("scroll", measure);
-        }
-        window.addEventListener("resize", settle);
-        window.addEventListener("scroll", measure, { passive: true });
-        document.addEventListener("focusin", settle);
-        document.addEventListener("focusout", settle);
-        return () => {
-            cancelAnimationFrame(raf);
-            if (vv) {
-                vv.removeEventListener("resize", settle);
-                vv.removeEventListener("scroll", measure);
-            }
-            window.removeEventListener("resize", settle);
-            window.removeEventListener("scroll", measure);
-            document.removeEventListener("focusin", settle);
-            document.removeEventListener("focusout", settle);
-        };
-    }, []);
-    return bottom;
-}
-
-const MobileFormatBar = ({ editor, disabled = false }) => {
+/** `visible`: the text is being typed in. `historySlot`: where in the app bar undo and redo go. */
+const MobileFormatBar = ({ editor, disabled = false, visible = true, historySlot = null }) => {
     const [state, setState] = useState({});
-    const [formatEl, setFormatEl] = useState(null);
-    const [more, setMore] = useState(false);
-    const bottom = useVisibleBottom();
+    const [panel, setPanel] = useState(null); // the row above the bar: null | "style" | "more"
     const raf = useRef(0);
     const lastRange = useRef(null); // { sc, so, ec, eo }: the caret as last seen inside the note
     const touch = useRef(null); // the touch in progress over the bar: { x, y, moved }
@@ -167,7 +117,11 @@ const MobileFormatBar = ({ editor, disabled = false }) => {
         };
     }, [core]);
 
-    if (!core) return null;
+    useEffect(() => {
+        if (!visible) setPanel(null);
+    }, [visible]);
+
+    if (!core || !visible) return null;
 
     /** Focus the note without moving the caret: where it last was, else the end of the text. */
     const ensureFocus = () => {
@@ -207,16 +161,26 @@ const MobileFormatBar = ({ editor, disabled = false }) => {
     };
     const checklist = () => core.plugins.checklist && core.plugins.checklist.action.call(core);
     const indent = (command) => () => core.commandHandler(core.commandMap[command.toUpperCase()] || null, command);
-    const link = () => core.callPlugin("link", () => core.plugins.link.open.call(core), null);
+    const link = () =>
+        core.callPlugin(
+            "link",
+            () => {
+                core.plugins.link.open.call(core);
+                // The keyboard for web addresses, and no capital first letter.
+                core.context.element.topArea.querySelectorAll(".se-dialog .se-input-url").forEach((el) => {
+                    el.setAttribute("inputmode", "url");
+                    el.setAttribute("autocapitalize", "off");
+                    el.setAttribute("autocorrect", "off");
+                });
+            },
+            null
+        );
     const format = (value) => {
-        setFormatEl(null);
         const buttons = (core.context.formatBlock && core.context.formatBlock._formatList) || [];
         const btn = Array.prototype.find.call(buttons, (b) => String(b.getAttribute("data-value") || "").toLowerCase() === value);
         if (btn) run(() => core.plugins.formatBlock.pickUp.call(core, noEvent(btn)));
     };
-    const hideKeyboard = () => {
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    };
+    const toggle = (name) => setPanel((p) => (p === name ? null : name));
 
     // Buttons act on touchend (a tap) or mousedown (a mouse) and swallow the event, so the
     // editor keeps its focus and selection. A swipe over the bar only scrolls it.
@@ -261,85 +225,66 @@ const MobileFormatBar = ({ editor, disabled = false }) => {
 
     const current = FORMATS.find((f) => f.value === state.format) || FORMATS[0];
 
-    return (
-        <div
-            className="nv2-fmt-bar"
-            style={{ top: `${bottom}px` }}
-            role="toolbar"
-            aria-label="Formatting"
-            onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
+    const panelButton = (name, label, icon, on) => (
+        <button
+            type="button"
+            className={`nv2-fmt-btn ${on || panel === name ? "on" : ""}`}
+            aria-label={label}
+            title={label}
+            aria-expanded={panel === name}
+            disabled={disabled}
+            {...press(() => toggle(name))}
         >
-            {more && <FormatMorePanel core={core} editor={editor} press={press} run={run} disabled={disabled} />}
-            <button
-                type="button"
-                className={`nv2-fmt-btn ${more ? "on" : ""}`}
-                aria-label="More formatting"
-                title="More formatting"
-                aria-expanded={more}
-                disabled={disabled}
-                {...press(() => setMore((m) => !m))}
-            >
-                <PlusLg aria-hidden="true" />
-            </button>
-            <div className="nv2-fmt-scroll">
-                {button("Undo", <ArrowCounterclockwise aria-hidden="true" />, history("undo"))}
-                {button("Redo", <ArrowClockwise aria-hidden="true" />, history("redo"))}
-                <span className="nv2-fmt-sep" aria-hidden="true" />
-                {button("Bold", <TypeBold aria-hidden="true" />, text("bold", "STRONG"), { on: state.bold })}
-                {button("Italic", <TypeItalic aria-hidden="true" />, text("italic", "EM"), { on: state.italic })}
-                {button("Underline", <TypeUnderline aria-hidden="true" />, text("underline", "U"), { on: state.underline })}
-                {button("Strikethrough", <TypeStrikethrough aria-hidden="true" />, text("strike", "DEL"), { on: state.strike })}
-                <span className="nv2-fmt-sep" aria-hidden="true" />
-                <button
-                    type="button"
-                    className={`nv2-fmt-btn wide ${state.format && state.format !== "p" ? "on" : ""}`}
-                    aria-label={`Text style: ${current.label}`}
-                    title="Text style"
-                    aria-haspopup="menu"
-                    disabled={disabled}
-                    {...press(function open() {
-                        // the menu takes focus; the caret comes back with the pick (ensureFocus)
-                        setFormatEl(document.querySelector(".nv2-fmt-btn.wide"));
-                    })}
-                >
-                    <TypeH1 aria-hidden="true" />
-                    <span className="nv2-fmt-label">{current.label}</span>
-                </button>
-                <span className="nv2-fmt-sep" aria-hidden="true" />
-                {button("Checklist", <ListCheck aria-hidden="true" />, checklist, { on: state.checklist })}
-                {button("Bulleted list", <ListUl aria-hidden="true" />, list("UL"), { on: state.list === "UL" && !state.checklist })}
-                {button("Numbered list", <ListOl aria-hidden="true" />, list("OL"), { on: state.list === "OL" })}
-                {button("Indent", <TextIndentLeft aria-hidden="true" />, indent("indent"))}
-                {button("Outdent", <TextIndentRight aria-hidden="true" />, indent("outdent"), { off: !state.outdent })}
-                <span className="nv2-fmt-sep" aria-hidden="true" />
-                {button("Link", <Link45deg aria-hidden="true" />, link)}
-                <span className="nv2-fmt-end" aria-hidden="true" />
-            </div>
-            <button
-                type="button"
-                className="nv2-fmt-btn nv2-fmt-kb"
-                aria-label="Hide keyboard"
-                title="Hide keyboard"
-                {...press(hideKeyboard)}
-            >
-                <KeyboardFill aria-hidden="true" />
-            </button>
+            {icon}
+        </button>
+    );
 
-            <Menu
-                anchorEl={formatEl}
-                open={!!formatEl}
-                onClose={() => setFormatEl(null)}
-                PaperProps={{ className: "nv2-menu" }}
-                anchorOrigin={{ vertical: "top", horizontal: "left" }}
-                transformOrigin={{ vertical: "bottom", horizontal: "left" }}
-            >
-                {FORMATS.map((f) => (
-                    <MenuItem key={f.value} selected={f.value === current.value} className={`nv2-fmt-item nv2-fmt-${f.value}`} onClick={() => format(f.value)}>
-                        {f.label}
-                    </MenuItem>
-                ))}
-            </Menu>
+    return (
+        <div className="nv2-fmt" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+            {historySlot &&
+                createPortal(
+                    <>
+                        {button("Undo", <ArrowCounterclockwise aria-hidden="true" />, history("undo"))}
+                        {button("Redo", <ArrowClockwise aria-hidden="true" />, history("redo"))}
+                    </>,
+                    historySlot
+                )}
+            {panel === "more" && <FormatMorePanel core={core} editor={editor} press={press} run={run} disabled={disabled} />}
+            {panel === "style" && (
+                <div className="nv2-fmt-styles" role="group" aria-label="Text style">
+                    {FORMATS.map((f) => (
+                        <button
+                            key={f.value}
+                            type="button"
+                            className={`nv2-fmt-style nv2-fmt-${f.value} ${f.value === current.value ? "on" : ""}`}
+                            aria-pressed={f.value === current.value}
+                            disabled={disabled}
+                            {...press(() => format(f.value))}
+                        >
+                            {f.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+            <div className="nv2-fmt-bar" role="toolbar" aria-label="Formatting">
+                {panelButton("more", "More formatting", <PlusLg aria-hidden="true" />)}
+                <div className="nv2-fmt-scroll">
+                    {panelButton("style", `Text style: ${current.label}`, <Fonts aria-hidden="true" />, current.value !== "p")}
+                    {button("Checklist", <ListCheck aria-hidden="true" />, checklist, { on: state.checklist })}
+                    {button("Bulleted list", <ListUl aria-hidden="true" />, list("UL"), { on: state.list === "UL" && !state.checklist })}
+                    <span className="nv2-fmt-sep" aria-hidden="true" />
+                    {button("Bold", <TypeBold aria-hidden="true" />, text("bold", "STRONG"), { on: state.bold })}
+                    {button("Italic", <TypeItalic aria-hidden="true" />, text("italic", "EM"), { on: state.italic })}
+                    {button("Underline", <TypeUnderline aria-hidden="true" />, text("underline", "U"), { on: state.underline })}
+                    {button("Strikethrough", <TypeStrikethrough aria-hidden="true" />, text("strike", "DEL"), { on: state.strike })}
+                    <span className="nv2-fmt-sep" aria-hidden="true" />
+                    {button("Numbered list", <ListOl aria-hidden="true" />, list("OL"), { on: state.list === "OL" })}
+                    {button("Indent", <TextIndentLeft aria-hidden="true" />, indent("indent"))}
+                    {button("Outdent", <TextIndentRight aria-hidden="true" />, indent("outdent"), { off: !state.outdent })}
+                    {button("Link", <Link45deg aria-hidden="true" />, link)}
+                    <span className="nv2-fmt-end" aria-hidden="true" />
+                </div>
+            </div>
         </div>
     );
 };

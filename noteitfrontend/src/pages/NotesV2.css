@@ -1752,36 +1752,109 @@
   height: 44px;
 }
 
-/* phone: the open note */
+/* phone: the open note, a screen of its own. hooks/useNoteScreen.js fits it to the visible part of
+   the page (--note-top / --note-h), so it ends at the keyboard; only .nv2-doc scrolls. */
+.nv2-screen {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--note-top, 0px);
+  height: var(--note-h, 100vh);
+  z-index: 1032; /* over the page and its header, under the offline strip (1034) and MUI's layers */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  background: var(--nv2-bg);
+  animation: nv2-screen-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nv2-screen.is-typing {
+  z-index: 1040; /* the formatting bar, not the offline strip, belongs on the keyboard */
+}
+@keyframes nv2-screen-in {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv2-screen {
+    animation: none;
+  }
+}
 .nv2-appbar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: 0 -6px 2px;
+  min-height: 52px;
+  padding: 0 6px;
   position: relative;
   z-index: 1;
+  touch-action: none; /* dragging it must not slide the page under the keyboard */
 }
-.nv2-appbar-spacer {
+.nv2-appbar-status {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 4px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.nv2-appbar-history {
+  display: inline-flex;
 }
 .notesv2-compact .nv2-appbar .nv2-icon-btn {
   width: 44px;
   height: 44px;
   font-size: 1.15rem;
 }
+.nv2-done {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--nv2-accent-text);
+  font: inherit;
+  font-weight: 700;
+}
+.nv2-done:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+.nv2-save-strip {
+  flex: none;
+  position: relative;
+  padding: 4px 16px;
+  background: rgba(240, 122, 122, 0.12);
+  font-size: 0.85rem;
+}
+.nv2-save-strip .nv2-link-btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
 .notesv2-compact .nv2-back {
   color: var(--nv2-text);
 }
-.notesv2-compact .nv2-doc-wrap.colored {
-  margin: 0 -12px;
-  padding: 0 12px;
+.nv2-screen .nv2-doc {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 16px calc(24px + env(safe-area-inset-bottom, 0px) + var(--nit-notice-h, 0px));
+  scroll-padding: 8px 0 28px;
 }
-.notesv2-compact .nv2-doc-wrap.colored::before {
-  height: 220px;
+.nv2-screen.kb-up .nv2-doc {
+  padding-bottom: 24px;
+}
+.nv2-screen.colored::before {
+  height: 240px;
   opacity: 0.5;
 }
 .notesv2-compact .nv2-doc > .nv2-editor-meta {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 .notesv2-compact .nv2-title-input {
   font-size: 1.45rem; /* ≥ 16px: no zoom on focus */
@@ -1816,19 +1889,9 @@
   max-width: none;
   min-height: 48px;
 }
-.notesv2-compact .nv2-editor .sun-editor .se-toolbar {
-  top: var(--notesv2-nav-h, 0px);
-}
-.notesv2-compact .nv2-editor .sun-editor .se-btn-tray .se-btn {
-  min-width: 44px;
-  height: 44px;
-  margin: 1px 0 !important; /* no side margin so the toolbar fits in 2 rows at 360px */
-}
-.notesv2-compact .nv2-editor .sun-editor .se-btn-tray .se-btn-select {
-  align-items: center;
-}
+/* the text fills the screen under the title and labels, so a tap anywhere there starts writing */
 .notesv2-compact .nv2-editor .sun-editor .se-wrapper-wysiwyg {
-  min-height: 45vh;
+  min-height: max(120px, calc(var(--note-h, 100vh) - 290px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
 }
 .notesv2-compact .nv2-editor .sun-editor-editable table td,
 .notesv2-compact .nv2-editor .sun-editor-editable table th {
@@ -2470,39 +2533,37 @@
 
 /* ======================= phone formatting bar (components/notesv2/MobileFormatBar.js) ======================= */
 
-/* SunEditor's own toolbar is replaced by the bar on phones; the note keeps clear of the bar. */
+/* SunEditor's own toolbar is replaced by the bar on phones. */
 .notesv2-compact .nv2-editor .sun-editor .se-toolbar {
   display: none;
 }
-.notesv2-compact .nv2-doc {
-  padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+/* The last row of the note's screen (.nv2-screen), so it needs no positioning of its own. Plain
+   opaque paint on purpose: blur and mask effects render badly there on iOS. */
+.nv2-fmt {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  background: #1f1f23;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  touch-action: pan-x;
 }
-/* Anchored to the bottom edge of what is visible: the component sets `top` to the visual
-   viewport's bottom (above the keyboard when it is up) and the bar hangs up from there. Plain
-   opaque paint on purpose: blur and mask effects on a fixed bar render badly on iOS. */
 .nv2-fmt-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 100vh;
-  transform: translateY(-100%);
-  z-index: 1040; /* over the page and the (hidden) tab bar, under MUI menus and sheets */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
-  background: #1f1f23;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
-  transition: none;
+  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px));
 }
-/* a soft edge before the keyboard button hints that the row scrolls */
+.kb-up .nv2-fmt-bar {
+  padding-bottom: 5px; /* the keyboard covers the home indicator */
+}
+/* a soft edge hints that the row scrolls */
 .nv2-fmt-bar::before {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  right: calc(54px + env(safe-area-inset-right, 0px));
+  right: 0;
   width: 28px;
   background: linear-gradient(to right, rgba(31, 31, 35, 0), #1f1f23);
   pointer-events: none;
@@ -2563,15 +2624,6 @@
   outline: 2px solid #8f86ff;
   outline-offset: -2px;
 }
-.nv2-fmt-btn.wide {
-  padding: 0 10px;
-  font-size: 1.1rem;
-}
-.nv2-fmt-label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
 .nv2-fmt-sep {
   flex: none;
   width: 1px;
@@ -2579,27 +2631,41 @@
   margin: 0 3px;
   background: rgba(255, 255, 255, 0.12);
 }
-.nv2-fmt-kb {
-  position: relative;
-  z-index: 2;
-  margin-left: 2px;
+/* the text styles, above the bar: the keyboard and the caret stay where they are */
+.nv2-fmt-styles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 8px 2px;
+}
+.nv2-fmt-style {
+  min-height: 48px;
+  padding: 0 4px;
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: #1f1f23;
-  color: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  font-size: 0.9rem;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.nv2-menu .nv2-fmt-item.nv2-fmt-h1 {
-  font-size: 1.3rem;
+.nv2-fmt-style.nv2-fmt-h1 {
+  font-size: 1.15rem;
   font-weight: 700;
 }
-.nv2-menu .nv2-fmt-item.nv2-fmt-h2 {
-  font-size: 1.1rem;
+.nv2-fmt-style.nv2-fmt-h2 {
+  font-size: 1rem;
   font-weight: 700;
 }
-.nv2-menu .nv2-fmt-item.nv2-fmt-h3 {
+.nv2-fmt-style.nv2-fmt-h3 {
+  font-size: 0.85rem;
   font-weight: 600;
 }
-.nv2-menu .nv2-fmt-item.Mui-selected {
+.nv2-fmt-style.on {
   background: var(--nv2-accent-tint);
+  border-color: rgba(122, 111, 240, 0.45);
+  color: var(--nv2-accent-text);
 }
 /* headings inside the note (formatBlock) */
 .nv2 .nv2-editor .sun-editor-editable h1 {
@@ -2620,14 +2686,7 @@
 
 /* "More" on the phone formatting bar (components/notesv2/FormatMorePanel.js) */
 .nv2-fmt-more {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  padding: 10px 8px 6px;
-  background: #1f1f23;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+  padding: 8px 8px 2px;
 }
 .nv2-fmt-row {
   display: grid;
@@ -2683,7 +2742,73 @@
   line-height: 1;
 }
 
-/* While a sheet is open its buttons are at the bottom, where the toast would cover them. */
+/* SunEditor's link dialog on phones: a bottom sheet on the keyboard, with text an iPhone doesn't zoom
+   in on (16px) and finger-sized buttons. */
+.nv2-screen .sun-editor .se-dialog {
+  position: fixed;
+  top: var(--note-top, 0px);
+  height: var(--note-h, 100vh);
+}
+.nv2-screen .sun-editor .se-dialog .se-dialog-inner {
+  top: auto;
+  bottom: 0;
+  height: auto;
+  max-height: 100%;
+  overflow-y: auto;
+}
+.nv2 .nv2-screen .nv2-editor .sun-editor .se-dialog .se-dialog-inner .se-dialog-content {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 20px 20px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.nv2-screen.kb-up .sun-editor .se-dialog .se-dialog-inner .se-dialog-content {
+  padding-bottom: 0;
+}
+.nv2 .nv2-screen .sun-editor .se-dialog input,
+.nv2 .nv2-screen .sun-editor .se-dialog select,
+.nv2 .nv2-screen .sun-editor .se-dialog button,
+.nv2 .nv2-screen .sun-editor .se-dialog label {
+  font-size: 16px;
+}
+.nv2 .nv2-screen .sun-editor .se-dialog .se-dialog-inner .se-dialog-form .se-input-form {
+  height: 48px;
+  font-size: 16px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+.nv2-screen .sun-editor .se-dialog .se-dialog-inner .se-dialog-header,
+.nv2-screen .sun-editor .se-dialog .se-dialog-inner .se-dialog-footer {
+  border: none;
+}
+.nv2 .nv2-screen .sun-editor .se-dialog .se-dialog-inner .se-dialog-header .se-dialog-close {
+  width: 44px;
+  height: 44px;
+}
+.nv2 .nv2-screen .sun-editor .se-dialog .se-dialog-inner .se-btn-primary {
+  width: 100%;
+  min-height: 50px;
+  border: none;
+  border-radius: 14px;
+  background: var(--nv2-accent);
+  color: #fff;
+  font-weight: 600;
+}
+/* in-page bookmarks and downloads: rarely wanted on a phone, and they crowd the sheet */
+.nv2-screen .sun-editor .se-dialog .se-dialog-files-edge-button,
+.nv2-screen .sun-editor .se-dialog ._se_bookmark_button,
+.nv2-screen .sun-editor .se-dialog ._se_anchor_download,
+.nv2-screen .sun-editor .se-dialog label:has(._se_anchor_download) {
+  display: none;
+}
+
+/* Toasts move to the top while the bottom is taken: a sheet's buttons, or the keyboard. */
+body:has(.nv2-screen.is-typing) .MuiSnackbar-root {
+  top: calc(60px + env(safe-area-inset-top, 0px)) !important;
+  bottom: auto !important;
+}
 body:has(.nv2-sheet) .MuiSnackbar-root {
   top: calc(12px + env(safe-area-inset-top, 0px)) !important;
   bottom: auto !important;

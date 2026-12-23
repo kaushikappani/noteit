@@ -152,8 +152,7 @@
   body.nit-tabbar-route .notesv2-compact .nv2-shell {
     margin-top: 0;
   }
-  body.nit-tabbar-route .notesv2-compact .nv2-search-wrap,
-  body.nit-tabbar-route .notesv2-compact .nv2-editor .sun-editor .se-toolbar {
+  body.nit-tabbar-route .notesv2-compact .nv2-search-wrap {
     top: env(safe-area-inset-top, 0px);
   }
   body.nit-tabbar-route .nit-ask-shell {

@@ -184,6 +184,47 @@
   border: 1px solid var(--hm-border);
   background: var(--hm-surface);
 }
+.hm-card.hm-install {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 6px 10px 14px;
+}
+.hm-install-icon {
+  flex: none;
+  font-size: 1.4rem;
+  color: var(--hm-accent-text);
+}
+.hm-install-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hm-install-text span {
+  color: var(--hm-text-2);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.hm-install-btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: var(--hm-accent);
+  font-weight: 600;
+}
+.hm-install-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--hm-text-2) !important;
+}
 .hm-card.hm-attention {
   border-color: rgba(244, 140, 140, 0.35);
 }

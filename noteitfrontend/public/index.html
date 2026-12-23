@@ -5,9 +5,19 @@
     <!-- Root-relative (%PUBLIC_URL%): a relative href breaks on nested routes such as /stock/portfolio. -->
     <link rel="icon" href="%PUBLIC_URL%/noteIcon.jpg" />
     <!-- viewport-fit=cover: lets env(safe-area-inset-*) report the home indicator / notch, which
-         the bottom tab bar and sheets pad for. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- Same as the navbar (bg-dark) and the manifest's theme_color, so the status bar blends in. -->
+         the bottom tab bar and sheets pad for.
+         interactive-widget: Android shrinks the page for the keyboard, so bars at the bottom sit on it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <script>
+      // iPhone and iPad only: no zooming in when a text field is tapped. They still allow
+      // pinch-zoom with this; Android would not, and doesn't zoom into fields anyway.
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+        document.querySelector('meta[name="viewport"]').content += ", maximum-scale=1";
+      }
+    </script>
+    <!-- The status bar blends in with what is under it: the page on phones, the navbar (bg-dark) on
+         wider screens. The first match counts. -->
+    <meta name="theme-color" media="(max-width: 899.98px)" content="#222222" />
     <meta name="theme-color" content="#303030" />
     <meta
       name="description"

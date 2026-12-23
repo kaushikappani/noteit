@@ -33,6 +33,8 @@ import HistorySheet from "./notesv2/HistorySheet";
 import LabelEditor from "./notesv2/LabelEditor";
 import checklistPlugin, { checklistEditorOptions } from "./notesv2/checklistPlugin";
 import MobileFormatBar from "./notesv2/MobileFormatBar";
+import useNoteScreen from "../hooks/useNoteScreen";
+import useBackClose from "../hooks/useBackClose";
 import ErrorBoundary from "./ErrorBoundary";
 import TaskSheet from "./agents/TaskSheet";
 import MemorySheet from "./agents/MemorySheet";
@@ -155,6 +157,13 @@ const NotesV2Detailed = ({
     const selected = useRef(""); // text selected in the note when the menu was opened
     // The SunEditor instance, as state too: the phone formatting bar mounts once it exists.
     const [editorInst, setEditorInst] = useState(null);
+    // Phones: the note is a screen of its own that ends at the keyboard; `typing.field` says what is
+    // being typed in ("text", "field" for the title and labels, or null while just reading).
+    const screenRef = useRef(null);
+    const scrollRef = useRef(null);
+    const typing = useNoteScreen(screenRef, scrollRef, compact);
+    const [historySlot, setHistorySlot] = useState(null); // undo and redo go here, in the app bar
+    useBackClose(!!menuEl, () => setMenuEl(null));
 
     const titleRef = useRef(note.title || "");
     const contentRef = useRef("");
@@ -233,10 +242,10 @@ const NotesV2Detailed = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    useEffect(() => {
-        // A new note starts in its title.
-        if (!id && !compact && titleEl.current) titleEl.current.focus();
-        if (!id && compact && titleEl.current) titleEl.current.focus({ preventScroll: true });
+    // A new note starts in its title. A layout effect, so the focus happens inside the tap that opened
+    // the note: iPhones only raise the keyboard then.
+    useLayoutEffect(() => {
+        if (!id && titleEl.current) titleEl.current.focus({ preventScroll: compact });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -400,10 +409,28 @@ const NotesV2Detailed = ({
         );
     };
 
+    /**
+     * Phones: a tap on the empty part of the note writes at its end, as in any notes app. (Left to
+     * itself the browser puts the caret in the middle of the last line, above the finger.)
+     */
+    const writeAtEnd = (e) => {
+        const inst = instRef.current;
+        if (!compact || readOnly || loadState !== "ready" || !inst || !inst.core) return;
+        const root = inst.core.context.element.wysiwyg;
+        const last = root.lastElementChild;
+        if (e.target !== e.currentTarget && e.target !== root) return;
+        if (!last || inst.core.util.isComponent(last) || e.clientY <= last.getBoundingClientRect().bottom) return;
+        inst.core.focusEdge(last);
+    };
+    const doneTyping = () => {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    };
+
     const agentKeys = ["agent", "memory", "miniApp"];
     const menuKeys = (compact ? ["color", "share", "history", "ai", ...agentKeys, "archive", "del"] : agentKeys).filter((k) => actions[k].show);
     const menuButton = menuKeys.length > 0 && (
         <button
+            key="more"
             type="button"
             className="nv2-icon-btn"
             aria-label="More actions"
@@ -419,7 +446,8 @@ const NotesV2Detailed = ({
 
     return (
         <div
-            className={`nv2-doc-wrap ${compact ? "compact" : ""} ${isDefaultColor(note.color) ? "" : "colored"}`}
+            ref={screenRef}
+            className={`nv2-doc-wrap ${compact ? "nv2-screen" : ""} ${typing.field ? "is-typing" : ""} ${typing.keyboard ? "kb-up" : ""} ${isDefaultColor(note.color) ? "" : "colored"}`}
             style={isDefaultColor(note.color) ? undefined : { "--nv2-note": note.color }}
         >
             {compact ? (
@@ -427,10 +455,16 @@ const NotesV2Detailed = ({
                     <button type="button" className="nv2-icon-btn nv2-back" onClick={onBack} aria-label="Back to notes">
                         <ArrowLeft aria-hidden="true" />
                     </button>
-                    <span className="nv2-appbar-spacer" />
-                    {iconButton("pin")}
-                    {iconButton("remind")}
+                    <span className="nv2-appbar-status">{save && save.status !== "error" && <SaveStatus save={save} />}</span>
+                    <span className="nv2-appbar-history" ref={setHistorySlot} />
+                    {!typing.field && iconButton("pin")}
+                    {!typing.field && iconButton("remind")}
                     {menuButton}
+                    {typing.field && (
+                        <button key="done" type="button" className="nv2-done" onClick={doneTyping}>
+                            Done
+                        </button>
+                    )}
                 </div>
             ) : (
                 <div className="nv2-editor-bar">
@@ -458,11 +492,19 @@ const NotesV2Detailed = ({
                 </div>
             )}
 
-            <div className="nv2-doc">
-                {compact && (metaTime || save) && (
+            {/* Phones: a failed save stays in view, wherever the note is scrolled to. */}
+            {compact && save && save.status === "error" && (
+                <div className="nv2-save-strip">
+                    <SaveStatus save={save} onRetry={onRetrySave} />
+                </div>
+            )}
+
+            {/* The tap that writes at the end is a shortcut: the text itself takes focus and typing. */}
+            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+            <div className="nv2-doc" ref={scrollRef} onClick={writeAtEnd}>
+                {compact && metaTime && (
                     <div className="nv2-editor-meta">
-                        {metaTime && <span>{metaTime}</span>}
-                        <SaveStatus save={save} onRetry={onRetrySave} />
+                        <span>{metaTime}</span>
                     </div>
                 )}
 
@@ -493,6 +535,8 @@ const NotesV2Detailed = ({
                     value={title}
                     readOnly={readOnly || loadState === "error"}
                     maxLength={300}
+                    enterKeyHint="next"
+                    autoCapitalize="sentences"
                     onChange={(e) => {
                         const value = e.target.value.replace(/\n/g, " ");
                         setTitle(value);
@@ -572,11 +616,11 @@ const NotesV2Detailed = ({
 
             </div>
 
-            {/* Phones: the formatting bar docks at the bottom, above the keyboard. A browser it can't
-                run in loses the bar, never the note. */}
+            {/* Phones: the formatting bar, on the keyboard while the text is being typed in. A browser it
+                can't run in loses the bar, never the note. */}
             {compact && !readOnly && loadState === "ready" && editorInst && (
                 <ErrorBoundary fallback={null}>
-                    <MobileFormatBar editor={editorInst} disabled={aiLoading} />
+                    <MobileFormatBar editor={editorInst} disabled={aiLoading} visible={typing.field === "text"} historySlot={historySlot} />
                 </ErrorBoundary>
             )}
 

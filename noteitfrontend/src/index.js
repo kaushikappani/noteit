@@ -5,9 +5,11 @@ import reportWebVitals from './reportWebVitals';
 import './bootstrap.min.css'
 import "./index.css";
 import { registerServiceWorker } from './utils/serviceWorker';
+import { listenForInstall } from './utils/install';
 
 // Push, offline caching and the offline note-edit queue (public/sw.js).
 registerServiceWorker();
+listenForInstall();
 
 function askPermission() {
   return new Promise(function (resolve, reject) {
