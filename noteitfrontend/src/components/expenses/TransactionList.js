@@ -1,9 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { Search, Trash, X } from 'react-bootstrap-icons';
 import { Card, CategoryDot, Segmented } from './ui';
 import { categoryOf, costOf, formatDay, formatINR, INVESTMENTS, MONTHS_LONG, sumCost } from './expenseUtils';
 
 const PAGE = 150;
+// Below the two-column layout (expenses.css, 992px) the rest of the month sits under this list, so an
+// unfiltered list starts with the latest few and opens in full on request.
+const PREVIEW = 15;
+const STACKED = '(max-width: 991.98px)';
 
 const matches = (e, q) => {
     if (!q) return true;
@@ -20,7 +25,11 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
     const { query, category, day, scope } = filters;
     const set = (patch) => onFiltersChange({ ...filters, ...patch });
 
+    const stacked = useMediaQuery(STACKED, { noSsr: true });
+    const [expanded, setExpanded] = useState(false);
+
     useEffect(() => { setLimit(PAGE); }, [year, month, query, category, day, scope]);
+    useEffect(() => { setExpanded(false); }, [year, month, scope]);
 
     const base = useMemo(() => {
         if (day) return monthItems.filter((e) => e._date.getDate() === day);
@@ -37,9 +46,14 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
         [base, category, query]
     );
 
+    const narrowed = !!(query.trim() || category || day);
+    // Folding away only a couple of rows would be sillier than showing them.
+    const preview = stacked && !expanded && !narrowed && filtered.length > PREVIEW + 3;
+    const visible = preview ? PREVIEW : limit;
+
     const groups = useMemo(() => {
         const out = [];
-        filtered.slice(0, limit).forEach((e) => {
+        filtered.slice(0, visible).forEach((e) => {
             const key = e._date.toDateString();
             let g = out[out.length - 1];
             if (!g || g.key !== key) {
@@ -49,7 +63,17 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
             g.items.push(e);
         });
         return out;
-    }, [filtered, limit]);
+    }, [filtered, visible]);
+
+    // Day totals come from every matching row, not only the ones shown: a fold can land mid-day.
+    const dayTotals = useMemo(() => {
+        const totals = {};
+        filtered.forEach((e) => {
+            const key = e._date.toDateString();
+            totals[key] = (totals[key] || 0) + costOf(e);
+        });
+        return totals;
+    }, [filtered]);
 
     const spentTotal = sumCost(filtered.filter((e) => categoryOf(e) !== INVESTMENTS));
     const investedTotal = sumCost(filtered.filter((e) => categoryOf(e) === INVESTMENTS));
@@ -70,8 +94,8 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
                         type="search"
                         value={query}
                         onChange={(e) => set({ query: e.target.value })}
-                        placeholder="Search description, category or amount"
-                        aria-label="Search transactions"
+                        placeholder="Search transactions"
+                        aria-label="Search transactions by description, category or amount"
                     />
                     {query && (
                         <button type="button" className="xp-search-clear" onClick={() => set({ query: '' })} aria-label="Clear search">
@@ -122,7 +146,7 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
                         <div key={g.key} className="xp-txn-group">
                             <div className="xp-txn-day">
                                 <span>{formatDay(g.date)}</span>
-                                <span>{formatINR(sumCost(g.items), true)}</span>
+                                <span>{formatINR(dayTotals[g.key], true)}</span>
                             </div>
                             <ul>
                                 {g.items.map((e) => (
@@ -150,7 +174,12 @@ const TransactionList = ({ year, month, monthItems, yearItems, filters, onFilter
                             </ul>
                         </div>
                     ))}
-                    {filtered.length > limit && (
+                    {preview && (
+                        <button type="button" className="xp-more-btn xp-more-main" onClick={() => setExpanded(true)}>
+                            Show all {filtered.length} transactions
+                        </button>
+                    )}
+                    {!preview && filtered.length > limit && (
                         <button type="button" className="xp-more-btn" onClick={() => setLimit((l) => l + PAGE)}>
                             Show {Math.min(PAGE, filtered.length - limit)} more
                         </button>

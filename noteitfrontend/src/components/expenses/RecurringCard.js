@@ -10,7 +10,7 @@ import './recurringBell.css';
 
 const CADENCE = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
 const PER = { weekly: '/wk', monthly: '/mo', yearly: '/yr' };
-const FOLDED_ROWS = 5;
+const FOLDED_ROWS = 3;
 
 // 'YYYY-MM-DD' as a local date (new Date('2026-12-15') is UTC midnight: the 14th west of UTC).
 const parseDay = (s) => {

@@ -33,7 +33,7 @@
 .xp-wrap {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 0 12px 170px;
+  padding: 0 12px 100px; /* the last card clears the add button */
 }
 
 .xp-muted { color: var(--xp-text-3); }
@@ -121,7 +121,7 @@
   margin-bottom: 10px;
 }
 
-.xp-viewbar > .xp-seg { grid-column: 2; }
+.xp-viewbar > .xp-seg { grid-column: 2; grid-row: 1; }
 
 .xp-seg {
   display: inline-flex;
@@ -324,6 +324,12 @@
 
 .xp-anchor { scroll-margin-top: 70px; }
 
+/* Month view. One column on phones: summary, transactions, then the rest. From 992px the
+   transactions take the wide left column and the others stack beside them. */
+.xp-month { display: grid; grid-template-columns: minmax(0, 1fr); }
+.xp-month-main, .xp-month-side { min-width: 0; }
+.xp-month-main > .xp-card > .xp-card-head .xp-card-title { font-size: 1.2rem; }
+
 .xp-error {
   display: flex;
   align-items: center;
@@ -412,7 +418,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 14px;
 }
 
 .xp-tile {
@@ -448,12 +453,12 @@
 /* Delta (change) indicators: arrow + words, never colour alone */
 .xp-delta {
   display: inline-flex;
-  align-items: flex-start;
+  align-items: baseline; /* sits on the line of the words around it */
   font-weight: 600;
   font-size: 0.82rem;
 }
 
-.xp-delta svg { flex: none; margin: 1px 0 0 -3px; }
+.xp-delta svg { flex: none; align-self: center; margin-left: -3px; }
 .xp-delta-good { color: var(--xp-good); }
 .xp-delta-bad { color: var(--xp-bad); }
 .xp-delta-flat { color: var(--xp-text-2); }
@@ -790,6 +795,8 @@
   cursor: pointer;
 }
 
+.xp-more-main { min-height: 48px; border-style: solid; font-weight: 600 !important; color: var(--xp-text) !important; }
+
 /* ─── Year view ─── */
 .xp-stats {
   display: grid;
@@ -969,6 +976,7 @@
 /* ─── Export (button in the view bar + panel under it) ─── */
 .xp-page .xp-export-btn {
   grid-column: 3;
+  grid-row: 1;
   justify-self: end;
   display: inline-flex;
   align-items: center;
@@ -988,6 +996,16 @@
 
 .xp-page .xp-export-btn:hover,
 .xp-page .xp-export-btn.active { background: var(--xp-surface-2); color: var(--xp-text); }
+
+.xp-page .xp-analysis-btn {
+  grid-column: 1;
+  justify-self: start;
+  border-color: rgba(122, 111, 240, 0.45);
+  background: rgba(122, 111, 240, 0.16);
+  color: #cfc9ff;
+}
+
+.xp-page .xp-analysis-btn:hover { background: rgba(122, 111, 240, 0.28); color: #fff; }
 
 .xp-export-label { display: none; }
 
@@ -1325,7 +1343,7 @@
 .xp-page .xp-draft-btn:disabled { opacity: 0.45; cursor: default; }
 .xp-page .xp-draft-btn-label { display: none; font-size: 0.82rem; font-weight: 600; }
 
-/* ─── Toast (Undo after a decline) — clear of the 📊 and + buttons on phones ─── */
+/* ─── Toast (Undo after a decline), clear of the + button on phones ─── */
 .xp-page .MuiPaper-root.xp-toast {
   background: #34343a;
   color: var(--xp-text);
@@ -1352,8 +1370,8 @@
 }
 
 @media (max-width: 899.98px) {
-  /* The floating buttons stack 20px–150px from the bottom-right. */
-  .xp-page .xp-toast-wrap { bottom: calc(162px + env(safe-area-inset-bottom, 0px)); }
+  /* The add button floats 20px–80px from the bottom-right. */
+  .xp-page .xp-toast-wrap { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
 }
 
 @media (min-width: 576px) {
@@ -1441,7 +1459,6 @@
 
 /* ─── Larger screens ─── */
 @media (min-width: 576px) {
-  .xp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .xp-cal-amt { font-size: 11px; }
   .xp-cal-day { font-size: 0.75rem; }
   .xp-chart-lg { height: 280px; }
@@ -1456,12 +1473,78 @@
 
 @media (min-width: 992px) {
   .xp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .xp-cal-cell { min-height: 46px; }
+
+  .xp-month {
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 16px;
+    align-items: start;
+  }
+  .xp-month-main { grid-column: 1; grid-row: 1 / span 2; }
+  .xp-month > .xp-hero { grid-column: 2; grid-row: 1; }
+  .xp-month-side { grid-column: 2; grid-row: 2; }
+  .xp-month .xp-card { padding: 16px 18px; }
+  .xp-month .xp-hero-amount { font-size: 2.2rem; }
+  .xp-month .xp-cal-amt { font-size: 9.5px; }
+  .xp-month .xp-cal-hint { display: none; }
+
+  /* Year, Month/Year switch, Analysis and Export share one row, so the list starts higher. */
+  .xp-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    padding: 4px 0 12px;
+  }
+  .xp-toolbar .xp-viewbar { display: contents; }
+  .xp-page .xp-toolbar .xp-analysis-btn { grid-column: 3; justify-self: end; }
+  .xp-page .xp-toolbar .xp-export-btn:not(.xp-analysis-btn) { grid-column: 4; }
+  .xp-toolbar .xp-yearbar { grid-column: 1; grid-row: 1; justify-content: flex-start; padding: 0; }
+  .xp-toolbar .xp-yearbar-year { font-size: 1.5rem; }
+  .xp-toolbar .xp-today-btn { position: static; transform: none; }
+}
+
+@media (min-width: 1400px) {
+  .xp-wrap { max-width: 1280px; }
+}
+
+/* Phones: year, Month/Year, Analysis and Export on one line and a short summary, so the first transactions
+   are on screen without scrolling. */
+@media (max-width: 575.98px) {
+  .xp-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 4px;
+    margin-bottom: 10px;
+  }
+  .xp-toolbar .xp-yearbar,
+  .xp-toolbar .xp-viewbar { display: contents; }
+  .xp-toolbar .xp-yearbar .xp-icon-btn { width: 32px; height: 44px; border: none; background: none; }
+  .xp-toolbar .xp-yearbar-center { min-width: 0; }
+  .xp-toolbar .xp-yearbar-year { font-size: 1.25rem; }
+  .xp-toolbar .xp-yearbar-totals { display: none; } /* the Year view opens with these */
+  .xp-toolbar .xp-viewbar > .xp-seg { margin-left: auto; }
+  .xp-toolbar .xp-viewbar > .xp-seg .xp-seg-btn { min-height: 36px; padding: 0 9px; }
+  .xp-page .xp-toolbar .xp-export-btn { padding: 0; }
+  .xp-toolbar .xp-export-label { display: none; }
+  .xp-toolbar .xp-export-panel { order: 1; flex: 1 0 100%; margin-top: 0; }
+  .xp-toolbar .xp-today-btn { order: 2; position: static; transform: none; min-height: 36px; margin-left: auto; }
+
+  .xp-monthstrip { scrollbar-width: none; padding-bottom: 6px; }
+  .xp-monthstrip::-webkit-scrollbar { display: none; }
+
+  .xp-hero { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  .xp-hero-label, .xp-hero-compare, .xp-hero .xp-budget { flex: 1 0 100%; }
+  .xp-hero-amount { font-size: 1.9rem; margin-top: 2px; }
+  .xp-hero-compare { margin-top: 2px; }
+  .xp-budget { margin-top: 8px; }
+
+  .xp-txn-tools { flex-wrap: nowrap; }
+  .xp-txn-tools .xp-search { flex: 1 1 0; min-width: 0; }
+  .xp-txn-tools .xp-seg { flex: none; }
 }
 
 @media (max-width: 400px) {
-  .xp-yearbar-year { font-size: 1.6rem; }
-  .xp-today-btn { position: static; transform: none; }
-  .xp-yearbar { flex-wrap: wrap; }
   .xp-card { padding: 14px 12px; }
 }

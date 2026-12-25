@@ -178,12 +178,9 @@
     bottom: calc(12px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
   }
 
-  /* Expenses: the add (60px) and analysis buttons stack bottom-right, the toasts above them. */
-  body.nit-has-tabbar .analysis-trigger-btn {
-    bottom: calc(86px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
-  }
+  /* Expenses: toasts sit above the add button (60px). */
   body.nit-has-tabbar .xp-page .xp-toast-wrap {
-    bottom: calc(158px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
+    bottom: calc(88px + var(--nit-tabbar-h) + var(--nit-notice-h, 0px));
   }
   /* Floating buttons placed with inline styles (expenses' add, portfolio's add-stock): only
      !important outranks an inline style. */

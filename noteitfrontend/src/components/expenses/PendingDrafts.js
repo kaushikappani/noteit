@@ -4,7 +4,7 @@ import { Card, CategoryDot } from './ui';
 import { categoryOf, draftDate, draftTitle, formatDraftAmount, formatShortDate, KNOWN_CATEGORIES } from './expenseUtils';
 import DraftSheet from './DraftSheet';
 
-const PAGE = 5;
+const PAGE = 3; // a short stack: the transactions come right after it
 
 // One tap can accept a draft only when it already has what an expense needs.
 const readyToAccept = (d) => Number(d.cost) > 0 && KNOWN_CATEGORIES.includes(d.category);

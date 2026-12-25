@@ -1,27 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Line, Doughnut, Bar } from 'react-chartjs-2';
 import axios from 'axios';
+import { buildChartOptions } from './expenses/chartOptions';
+import { categoryColor, CHART, formatINR, INVESTMENTS } from './expenses/expenseUtils';
 import './css/ExpenseAnalysis.css';
 
 const TABS = [
-    { key: 'overview', label: '📊 Overview' },
-    { key: 'trend', label: '📈 Trends' },
-    { key: 'categories', label: '🏷️ Categories' },
-    { key: 'investments', label: '💰 Investments' },
-    { key: 'health', label: '❤️ Health Score' },
-    { key: 'inflation', label: '📉 Inflation' },
-    { key: 'forecast', label: '🔮 Forecast' },
-    { key: 'savings', label: '🐷 Savings' },
-    { key: 'emergency', label: '🚨 Emergency Fund' },
+    { key: 'overview', label: 'Overview' },
+    { key: 'trend', label: 'Trends' },
+    { key: 'categories', label: 'Categories' },
+    { key: 'investments', label: 'Investments' },
+    { key: 'health', label: 'Health Score' },
+    { key: 'inflation', label: 'Inflation' },
+    { key: 'forecast', label: 'Forecast' },
+    { key: 'savings', label: 'Savings' },
+    { key: 'emergency', label: 'Emergency Fund' },
 ];
 
-const categoryColors = {
-    Investments: '#4CAF50',
-    Food: '#2196F3',
-    Needs: '#FFC107',
-    Wants: '#FF5722',
-    Others: '#9C27B0',
-};
+// Same colours as the Expenses page: blue is money spent, green is money invested.
+const SPENT = CHART.current;
+const INVESTED = categoryColor(INVESTMENTS);
+const tint = (hex, alpha) => `${hex}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`;
 
 // Green at or above the investment-rate guide, amber when investing a little, red when not at all.
 const rateColor = (rate, target) => (rate >= target ? '#43e97b' : rate > 0 ? '#fee140' : '#f5576c');
@@ -35,11 +34,65 @@ const formatCurrency = (n) => {
     return '₹' + Number(n).toLocaleString('en-IN');
 };
 
+// Every chart sits in a box with a height of its own (.chart-wrapper) and fills it. Never size that
+// box from the chart (max-height, or maintainAspectRatio): the two then measure each other, and the
+// chart shrinks after the first draw and never grows back.
+const ChartBox = ({ legend, tall, children }) => (
+    <>
+        {legend && (
+            <div className="xp-legend chart-legend">
+                {legend.map((l) => (
+                    <span key={l.label}><i className={l.line ? 'line' : ''} style={{ backgroundColor: l.color }} />{l.label}</span>
+                ))}
+            </div>
+        )}
+        <div className={`chart-wrapper ${tall ? 'chart-wrapper-tall' : ''}`}>{children}</div>
+    </>
+);
+
+const Shell = ({ onClose, tabs, children }) => (
+    <div className="analysis-overlay" role="dialog" aria-modal="true" aria-label="Financial Analysis">
+        <div className="analysis-top">
+            <div className="analysis-header">
+                <h2>Financial Analysis</h2>
+                <button type="button" className="analysis-close-btn" onClick={onClose} aria-label="Close financial analysis">✕</button>
+            </div>
+            {tabs}
+        </div>
+        <div className="analysis-container">{children}</div>
+    </div>
+);
+
 const ExpenseAnalysis = ({ open, onClose }) => {
     const [activeTab, setActiveTab] = useState('overview');
     const [analysis, setAnalysis] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const tabsRef = useRef(null);
+    const closeRef = useRef(onClose);
+    closeRef.current = onClose;
+
+    // While it's open the page behind must not scroll, and Escape closes it.
+    useEffect(() => {
+        if (!open) return undefined;
+        const { overflow } = document.body.style;
+        document.body.style.overflow = 'hidden';
+        const onKey = (e) => { if (e.key === 'Escape') closeRef.current(); };
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.body.style.overflow = overflow;
+            window.removeEventListener('keydown', onKey);
+        };
+    }, [open]);
+
+    // A new tab starts at its top, with its button in view on a narrow strip.
+    useEffect(() => {
+        const strip = tabsRef.current;
+        const overlay = strip && strip.closest('.analysis-overlay');
+        if (overlay) overlay.scrollTop = 0;
+        const el = strip && strip.querySelector('.analysis-tab.active');
+        if (el && strip.scrollTo) strip.scrollTo({ left: el.offsetLeft - strip.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
+    }, [activeTab]);
 
     useEffect(() => {
         if (!open) return;
@@ -61,74 +114,38 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
     if (!open) return null;
 
-    if (loading) {
-        return (
-            <div className="analysis-overlay" onClick={onClose}>
-                <div className="analysis-container" onClick={(e) => e.stopPropagation()}>
-                    <div className="analysis-header">
-                        <h2>📊 Financial Analysis</h2>
-                        <button className="analysis-close-btn" onClick={onClose}>✕</button>
-                    </div>
-                    <div className="no-data-msg">⏳ Crunching your numbers...</div>
-                </div>
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="analysis-overlay" onClick={onClose}>
-                <div className="analysis-container" onClick={(e) => e.stopPropagation()}>
-                    <div className="analysis-header">
-                        <h2>📊 Financial Analysis</h2>
-                        <button className="analysis-close-btn" onClick={onClose}>✕</button>
-                    </div>
-                    <div className="no-data-msg">❌ {error}</div>
-                </div>
-            </div>
-        );
-    }
-
+    if (loading && !analysis) return <Shell onClose={onClose}><div className="no-data-msg">Crunching your numbers…</div></Shell>;
+    if (error) return <Shell onClose={onClose}><div className="no-data-msg" role="alert">Couldn't load the analysis: {error}</div></Shell>;
     if (!analysis || !analysis.overview) {
         return (
-            <div className="analysis-overlay" onClick={onClose}>
-                <div className="analysis-container" onClick={(e) => e.stopPropagation()}>
-                    <div className="analysis-header">
-                        <h2>📊 Financial Analysis</h2>
-                        <button className="analysis-close-btn" onClick={onClose}>✕</button>
-                    </div>
-                    <div className="no-data-msg">Not enough data for analysis. Add expenses across multiple months to see insights.</div>
-                </div>
-            </div>
+            <Shell onClose={onClose}>
+                <div className="no-data-msg">Not enough data for analysis. Add expenses across multiple months to see insights.</div>
+            </Shell>
         );
     }
 
     const { monthlyData, overview, categories, investments, healthScore, inflation, forecast, savings, emergencyFund } = analysis;
 
     // ─── Chart data builders ───
+    const lineSet = (label, data, color) => ({
+        label,
+        data,
+        borderColor: color,
+        backgroundColor: tint(color, 0.12),
+        pointBackgroundColor: color,
+        borderWidth: 2,
+        fill: true,
+        tension: 0.3,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+    });
+    const barSet = (label, data, color) => ({ label, data, backgroundColor: color, borderRadius: 4, maxBarThickness: 36 });
+
     const trendChartData = {
         labels: monthlyData.map((m) => m.label),
         datasets: [
-            {
-                label: 'Expenses',
-                data: monthlyData.map((m) => m.expenseTotal),
-                borderColor: '#f5576c',
-                backgroundColor: 'rgba(245,87,108,0.1)',
-                fill: true,
-                tension: 0.4,
-                pointRadius: 4,
-                pointHoverRadius: 6,
-            },
-            {
-                label: 'Investments',
-                data: monthlyData.map((m) => m.investmentTotal),
-                borderColor: '#43e97b',
-                backgroundColor: 'rgba(67,233,123,0.1)',
-                fill: true,
-                tension: 0.4,
-                pointRadius: 4,
-                pointHoverRadius: 6,
-            },
+            lineSet('Spent', monthlyData.map((m) => m.expenseTotal), SPENT),
+            lineSet('Invested', monthlyData.map((m) => m.investmentTotal), INVESTED),
         ],
     };
 
@@ -137,49 +154,39 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         datasets: [
             {
                 data: categories.map((c) => c.total),
-                backgroundColor: categories.map((c) => categoryColors[c.name] || '#CCCCCC'),
-                borderWidth: 0,
-                hoverOffset: 10,
+                backgroundColor: categories.map((c) => categoryColor(c.name)),
+                borderColor: '#2a2a2a', // the card behind: a hairline gap between slices
+                borderWidth: 2,
+                hoverOffset: 6,
             },
         ],
     };
 
     const investmentTrendData = {
         labels: investments.trend.map((t) => t.label),
-        datasets: [
-            {
-                label: 'Monthly Investment',
-                data: investments.trend.map((t) => t.amount),
-                borderColor: '#43e97b',
-                backgroundColor: 'rgba(67,233,123,0.15)',
-                fill: true,
-                tension: 0.4,
-                pointRadius: 4,
-            },
-        ],
+        datasets: [lineSet('Invested', investments.trend.map((t) => t.amount), INVESTED)],
     };
 
-    // Investment rate per completed month: green at or above the guide, amber below, with the guide as a line.
+    // Investment rate per completed month, with the guide as a dashed line to clear.
     const ratedTrend = investments.trend.filter((t) => t.rate !== null && t.rate !== undefined);
+    const GUIDE = 'rgba(255,255,255,0.6)';
     const investmentRateChart = ratedTrend.length ? {
         labels: ratedTrend.map((t) => t.label),
         datasets: [
             {
+                ...barSet('Investment rate', ratedTrend.map((t) => t.rate), INVESTED),
                 type: 'bar',
-                label: 'Investment rate',
-                data: ratedTrend.map((t) => t.rate),
-                backgroundColor: ratedTrend.map((t) => (t.rate >= investments.targetRate ? 'rgba(67,233,123,0.75)' : 'rgba(254,225,64,0.7)')),
-                borderRadius: 4,
                 order: 2,
             },
             {
                 type: 'line',
                 label: `${investments.targetRate}% guide`,
                 data: ratedTrend.map(() => investments.targetRate),
-                borderColor: 'rgba(255,255,255,0.55)',
+                borderColor: GUIDE,
                 borderDash: [6, 5],
                 borderWidth: 1.5,
                 pointRadius: 0,
+                pointHoverRadius: 0,
                 fill: false,
                 order: 1,
             },
@@ -189,45 +196,29 @@ const ExpenseAnalysis = ({ open, onClose }) => {
     const savingsChartData = savings ? {
         labels: savings.monthlySavings.map((s) => s.label),
         datasets: [
-            {
-                label: 'Spent',
-                data: savings.monthlySavings.map((s) => s.spent),
-                backgroundColor: 'rgba(245,87,108,0.7)',
-                borderRadius: 4,
-            },
-            {
-                label: 'Invested',
-                data: savings.monthlySavings.map((s) => s.invested),
-                backgroundColor: 'rgba(67,233,123,0.7)',
-                borderRadius: 4,
-            },
+            barSet('Spent', savings.monthlySavings.map((s) => s.spent), SPENT),
+            barSet('Invested', savings.monthlySavings.map((s) => s.invested), INVESTED),
         ],
     } : null;
 
-    const chartOptions = {
-        responsive: true,
-        maintainAspectRatio: true,
-        plugins: {
-            legend: { labels: { color: 'rgba(255,255,255,0.7)', font: { size: 11 } } },
-        },
-        scales: {
-            x: { ticks: { color: 'rgba(255,255,255,0.5)', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
-            y: { ticks: { color: 'rgba(255,255,255,0.5)', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
-        },
-    };
+    const chartOptions = buildChartOptions();
+    const stackedOptions = buildChartOptions({ stacked: true });
+    const moneyLegend = [{ label: 'Spent', color: SPENT }, { label: 'Invested', color: INVESTED }];
 
     const investmentRateOptions = {
         ...chartOptions,
         plugins: {
             ...chartOptions.plugins,
-            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}%` } },
+            tooltip: {
+                ...chartOptions.plugins.tooltip,
+                callbacks: { ...chartOptions.plugins.tooltip.callbacks, label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y}%` },
+            },
         },
         scales: {
             ...chartOptions.scales,
             y: {
                 ...chartOptions.scales.y,
-                beginAtZero: true,
-                suggestedMax: Math.max(investments.targetRate + 10, ...ratedTrend.map((t) => t.rate)),
+                suggestedMax: Math.max(investments.targetRate + 5, ...ratedTrend.map((t) => t.rate)),
                 ticks: { ...chartOptions.scales.y.ticks, callback: (v) => `${v}%` },
             },
         },
@@ -235,9 +226,11 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
     const doughnutOptions = {
         responsive: true,
-        maintainAspectRatio: true,
+        maintainAspectRatio: false,
+        cutout: '64%',
         plugins: {
-            legend: { position: 'bottom', labels: { color: 'rgba(255,255,255,0.7)', font: { size: 11 }, padding: 15 } },
+            legend: { display: false }, // the table beside it names every colour
+            tooltip: { callbacks: { label: (ctx) => ` ${ctx.label}: ${formatINR(ctx.parsed)}` } },
         },
     };
 
@@ -252,18 +245,18 @@ const ExpenseAnalysis = ({ open, onClose }) => {
     const renderOverview = () => (
         <div>
             <div className="stats-grid">
-                <div className="stat-card stat-card-purple">
+                <div className="stat-card">
                     <div className="stat-label">Total Expenses</div>
                     <div className="stat-value">{formatCurrency(overview.totalSpent)}</div>
                     <div className="stat-sub">{overview.totalMonths} months analyzed</div>
                 </div>
-                <div className="stat-card stat-card-green">
+                <div className="stat-card">
                     <div className="stat-label">Total Invested</div>
                     <div className="stat-value">{formatCurrency(overview.totalInvestment)}</div>
                     <div className="stat-sub">{overview.investmentRate}% of total</div>
                 </div>
                 {investments.overallRate !== null && investments.overallRate !== undefined && (
-                    <div className="stat-card stat-card-green">
+                    <div className="stat-card">
                         <div className="stat-label">Investment Rate</div>
                         <div className="stat-value" style={{ color: rateColor(investments.overallRate, investments.targetRate) }}>
                             {investments.overallRate}%
@@ -271,30 +264,30 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                         <div className="stat-sub">of all money out · guide {investments.targetRate}%</div>
                     </div>
                 )}
-                <div className="stat-card stat-card-blue">
+                <div className="stat-card">
                     <div className="stat-label">Avg Monthly Spend</div>
                     <div className="stat-value">{formatCurrency(Math.round(overview.avgMonthlySpend))}</div>
                 </div>
-                <div className="stat-card stat-card-teal">
+                <div className="stat-card">
                     <div className="stat-label">Avg Monthly Investment</div>
                     <div className="stat-value">{formatCurrency(Math.round(overview.avgMonthlyInvestment))}</div>
                 </div>
-                <div className="stat-card stat-card-orange">
+                <div className="stat-card">
                     <div className="stat-label">Highest Spend Month</div>
                     <div className="stat-value">{formatCurrency(overview.highestMonth.amount)}</div>
                     <div className="stat-sub">{overview.highestMonth.label}</div>
                 </div>
-                <div className="stat-card stat-card-red">
+                <div className="stat-card">
                     <div className="stat-label">Lowest Spend Month</div>
                     <div className="stat-value">{formatCurrency(overview.lowestMonth.amount)}</div>
                     <div className="stat-sub">{overview.lowestMonth.label}</div>
                 </div>
-                <div className="stat-card stat-card-purple">
+                <div className="stat-card">
                     <div className="stat-label">Expense : Investment</div>
                     <div className="stat-value">{overview.expenseToInvestmentRatio}</div>
                     <div className="stat-sub">Ratio</div>
                 </div>
-                <div className="stat-card stat-card-green">
+                <div className="stat-card">
                     <div className="stat-label">Grand Total</div>
                     <div className="stat-value">{formatCurrency(overview.grandTotal)}</div>
                 </div>
@@ -304,10 +297,10 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
     const renderTrend = () => (
         <div className="chart-section">
-            <h3>📈 Monthly Spending Trend (Expenses vs Investments)</h3>
-            <div className="chart-wrapper">
+            <h3>Spent and invested, month by month</h3>
+            <ChartBox tall legend={moneyLegend}>
                 <Line data={trendChartData} options={chartOptions} />
-            </div>
+            </ChartBox>
         </div>
     );
 
@@ -315,13 +308,13 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         <div>
             <div className="chart-row">
                 <div className="chart-section">
-                    <h3>🏷️ Category Distribution</h3>
-                    <div className="chart-wrapper" style={{ maxWidth: 320, margin: '0 auto' }}>
+                    <h3>Category Distribution</h3>
+                    <ChartBox>
                         <Doughnut data={categoryChartData} options={doughnutOptions} />
-                    </div>
+                    </ChartBox>
                 </div>
                 <div className="chart-section">
-                    <h3>📋 Category Details</h3>
+                    <h3>Category Details</h3>
                     <table className="category-table">
                         <thead>
                             <tr>
@@ -335,7 +328,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                             {categories.map((c) => (
                                 <tr key={c.name}>
                                     <td>
-                                        <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: categoryColors[c.name] || '#ccc', marginRight: 8 }}></span>
+                                        <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: categoryColor(c.name), marginRight: 8 }}></span>
                                         {c.name}
                                     </td>
                                     <td>{formatCurrency(c.total)}</td>
@@ -343,7 +336,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                                     <td>
                                         {c.percentage}%
                                         <div className="category-bar">
-                                            <div className="category-bar-fill" style={{ width: `${c.percentage}%`, backgroundColor: categoryColors[c.name] || '#667eea' }}></div>
+                                            <div className="category-bar-fill" style={{ width: `${c.percentage}%`, backgroundColor: categoryColor(c.name) }}></div>
                                         </div>
                                     </td>
                                 </tr>
@@ -360,7 +353,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
             {investmentRateChart && (
                 <>
                     <div className="stats-grid">
-                        <div className="stat-card stat-card-green">
+                        <div className="stat-card">
                             <div className="stat-label">Investment Rate</div>
                             <div className="stat-value" style={{ color: rateColor(investments.overallRate, investments.targetRate) }}>
                                 {investments.overallRate}%
@@ -368,7 +361,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                             <div className="stat-sub">of all money out, {investments.monthsRated} completed months</div>
                         </div>
                         {investments.last3Rate !== null && (
-                            <div className="stat-card stat-card-teal">
+                            <div className="stat-card">
                                 <div className="stat-label">Last 3 Months</div>
                                 <div className="stat-value" style={{ color: rateColor(investments.last3Rate, investments.targetRate) }}>
                                     {investments.last3Rate}%
@@ -381,7 +374,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                             </div>
                         )}
                         {investments.currentMonth && investments.currentMonth.rate !== null && (
-                            <div className="stat-card stat-card-blue">
+                            <div className="stat-card">
                                 <div className="stat-label">{investments.currentMonth.label} so far</div>
                                 <div className="stat-value" style={{ color: rateColor(investments.currentMonth.rate, investments.targetRate) }}>
                                     {investments.currentMonth.rate}%
@@ -393,28 +386,28 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                         )}
                     </div>
                     <div className="chart-section">
-                        <h3>📊 Investment Rate by Month</h3>
+                        <h3>Investment Rate by Month</h3>
                         <p className="stat-sub" style={{ margin: '0 0 10px' }}>
                             Share of each month's money out that went to Investments. {investments.monthsAtTarget} of {investments.monthsRated} months
                             reached the {investments.targetRate}% guide{investments.bestMonth ? ` · best: ${investments.bestMonth.label} (${investments.bestMonth.rate}%)` : ''}.
                         </p>
-                        <div className="chart-wrapper">
+                        <ChartBox legend={[{ label: 'Investment rate', color: INVESTED }, { label: `${investments.targetRate}% guide`, color: GUIDE, line: true }]}>
                             <Bar data={investmentRateChart} options={investmentRateOptions} />
-                        </div>
+                        </ChartBox>
                     </div>
                 </>
             )}
             <div className="stats-grid">
-                <div className="stat-card stat-card-green">
+                <div className="stat-card">
                     <div className="stat-label">Total Invested</div>
                     <div className="stat-value">{formatCurrency(investments.totalInvested)}</div>
                 </div>
-                <div className="stat-card stat-card-teal">
+                <div className="stat-card">
                     <div className="stat-label">Avg Monthly</div>
                     <div className="stat-value">{formatCurrency(Math.round(investments.avgMonthly))}</div>
                 </div>
                 {investments.growthRate !== null && (
-                    <div className="stat-card stat-card-blue">
+                    <div className="stat-card">
                         <div className="stat-label">Growth Rate</div>
                         <div className="stat-value" style={{ color: investments.growthRate >= 0 ? '#43e97b' : '#f5576c' }}>
                             {investments.growthRate > 0 ? '+' : ''}{investments.growthRate}%
@@ -424,10 +417,10 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                 )}
             </div>
             <div className="chart-section">
-                <h3>💰 Investment Trend</h3>
-                <div className="chart-wrapper">
+                <h3>Investment Trend</h3>
+                <ChartBox>
                     <Line data={investmentTrendData} options={chartOptions} />
-                </div>
+                </ChartBox>
             </div>
         </div>
     );
@@ -444,7 +437,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
         return (
             <div className="chart-section">
-                <h3>❤️ Financial Health Score</h3>
+                <h3>Financial Health Score</h3>
                 <div className="health-score-container">
                     <div className="health-gauge" style={getHealthGaugeStyle(score)}>
                         <div className="health-gauge-inner">
@@ -476,25 +469,25 @@ const ExpenseAnalysis = ({ open, onClose }) => {
             <div className="chart-section" style={{ marginBottom: 16 }}>
                 <h3>{label}</h3>
                 <div className="stats-grid">
-                    <div className="stat-card stat-card-orange">
+                    <div className="stat-card">
                         <div className="stat-label">Average</div>
                         <div className="stat-value" style={{ color: stats.avg > 0 ? '#f5576c' : '#43e97b', fontSize: '1.2rem' }}>
                             {stats.avg > 0 ? '+' : ''}{stats.avg}%
                         </div>
                     </div>
-                    <div className="stat-card stat-card-blue">
+                    <div className="stat-card">
                         <div className="stat-label">Median</div>
                         <div className="stat-value" style={{ color: stats.median > 0 ? '#f5576c' : '#43e97b', fontSize: '1.2rem' }}>
                             {stats.median > 0 ? '+' : ''}{stats.median}%
                         </div>
                     </div>
-                    <div className="stat-card stat-card-red">
+                    <div className="stat-card">
                         <div className="stat-label">Max Spike</div>
                         <div className="stat-value" style={{ fontSize: '1.2rem' }}>
                             {stats.max > 0 ? '+' : ''}{stats.max}%
                         </div>
                     </div>
-                    <div className="stat-card stat-card-green">
+                    <div className="stat-card">
                         <div className="stat-label">Max Drop</div>
                         <div className="stat-value" style={{ fontSize: '1.2rem' }}>
                             {stats.min > 0 ? '+' : ''}{stats.min}%
@@ -512,27 +505,27 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                 <div className="stat-card" style={{ marginBottom: 16, textAlign: 'center', borderColor: inflation.expenseTrendDirection === 'accelerating' ? 'rgba(245,87,108,0.3)' : 'rgba(67,233,123,0.3)' }}>
                     <div className="stat-label">Expense Inflation Trend</div>
                     <div className="stat-value" style={{ color: inflation.expenseTrendDirection === 'accelerating' ? '#f5576c' : '#43e97b', fontSize: '1.1rem' }}>
-                        {inflation.expenseTrendDirection === 'accelerating' ? '📈 Accelerating' : '📉 Decelerating'}
+                        {inflation.expenseTrendDirection === 'accelerating' ? '▲ Accelerating' : '▼ Decelerating'}
                     </div>
                     <div className="stat-sub">Based on last 6 months</div>
                 </div>
             )}
 
             {/* Overall Expense Inflation Stats */}
-            {renderInflationStat('📊 Overall Expense Inflation', inflation.expenseStats)}
+            {renderInflationStat('Overall Expense Inflation', inflation.expenseStats)}
 
             {/* Last 6 Months */}
-            {renderInflationStat('📅 Last 6 Months — Expense Inflation', inflation.last6 && inflation.last6.expense)}
+            {renderInflationStat('Last 6 Months — Expense Inflation', inflation.last6 && inflation.last6.expense)}
 
             {/* Last 12 Months */}
-            {renderInflationStat('📅 Last 12 Months — Expense Inflation', inflation.last12 && inflation.last12.expense)}
+            {renderInflationStat('Last 12 Months — Expense Inflation', inflation.last12 && inflation.last12.expense)}
 
             {/* Investment inflation stats if available */}
-            {inflation.investmentStats && renderInflationStat('💰 Overall Investment Inflation', inflation.investmentStats)}
+            {inflation.investmentStats && renderInflationStat('Overall Investment Inflation', inflation.investmentStats)}
 
             {/* Monthly MoM Table */}
             <div className="chart-section">
-                <h3>📉 Monthly Inflation (MoM % Change)</h3>
+                <h3>Monthly Inflation (MoM % Change)</h3>
                 {inflation.monthly.length > 0 ? (
                     <table className="inflation-table">
                         <thead>
@@ -561,7 +554,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
             {/* Yearly YoY Table */}
             <div className="chart-section">
-                <h3>📉 Yearly Inflation (YoY % Change — Pro-Rata Annualized)</h3>
+                <h3>Yearly Inflation (YoY % Change — Pro-Rata Annualized)</h3>
                 {inflation.yearly.length > 0 ? (
                     <table className="inflation-table">
                         <thead>
@@ -596,12 +589,12 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         return (
             <div>
                 <div className="stats-grid" style={{ marginBottom: 24 }}>
-                    <div className="stat-card stat-card-purple">
+                    <div className="stat-card">
                         <div className="stat-label">Avg Monthly Expense</div>
                         <div className="stat-value">{formatCurrency(forecast.avgExpense)}</div>
                         <div className="stat-sub">Based on last 3 months</div>
                     </div>
-                    <div className="stat-card stat-card-green">
+                    <div className="stat-card">
                         <div className="stat-label">Avg Monthly Investment</div>
                         <div className="stat-value">{formatCurrency(forecast.avgInvestment)}</div>
                         <div className="stat-sub">Based on last 3 months</div>
@@ -609,12 +602,13 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                 </div>
                 <div className="forecast-grid">
                     <div className="forecast-card">
-                        <h4>🔮 3-Month Forecast</h4>
+                        <h4>3-Month Forecast</h4>
                         {forecast.threeMonth.map((m, i) => (
                             <div className="forecast-month" key={i}>
                                 <span>{m.label}</span>
                                 <span>
-                                    Exp: {formatCurrency(m.projectedExpense)} &nbsp;|&nbsp; Inv: {formatCurrency(m.projectedInvestment)}
+                                    {formatCurrency(m.projectedExpense)} <small>spent</small>{' '}
+                                    {formatCurrency(m.projectedInvestment)} <small>invested</small>
                                 </span>
                             </div>
                         ))}
@@ -624,12 +618,13 @@ const ExpenseAnalysis = ({ open, onClose }) => {
                         </div>
                     </div>
                     <div className="forecast-card">
-                        <h4>🔮 6-Month Forecast</h4>
+                        <h4>6-Month Forecast</h4>
                         {forecast.sixMonth.map((m, i) => (
                             <div className="forecast-month" key={i}>
                                 <span>{m.label}</span>
                                 <span>
-                                    Exp: {formatCurrency(m.projectedExpense)} &nbsp;|&nbsp; Inv: {formatCurrency(m.projectedInvestment)}
+                                    {formatCurrency(m.projectedExpense)} <small>spent</small>{' '}
+                                    {formatCurrency(m.projectedInvestment)} <small>invested</small>
                                 </span>
                             </div>
                         ))}
@@ -649,27 +644,25 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         return (
             <div>
                 <div className="stats-grid">
-                    <div className="stat-card stat-card-green">
+                    <div className="stat-card">
                         <div className="stat-label">Overall Savings Rate</div>
                         <div className="stat-value">{savings.overallRate}%</div>
                         <div className="stat-sub">Investment / Total</div>
                     </div>
-                    <div className="stat-card stat-card-purple">
+                    <div className="stat-card">
                         <div className="stat-label">Total Invested</div>
                         <div className="stat-value">{formatCurrency(savings.totalInvested)}</div>
                     </div>
-                    <div className="stat-card stat-card-red">
+                    <div className="stat-card">
                         <div className="stat-label">Total Spent</div>
                         <div className="stat-value">{formatCurrency(savings.totalSpent)}</div>
                     </div>
                 </div>
                 <div className="chart-section">
-                    <h3>🐷 Monthly Spending vs Investing</h3>
-                    <div className="chart-wrapper">
-                        {savingsChartData && (
-                            <Bar data={savingsChartData} options={{ ...chartOptions, plugins: { ...chartOptions.plugins, }, scales: { ...chartOptions.scales, x: { ...chartOptions.scales.x, stacked: true }, y: { ...chartOptions.scales.y, stacked: true } } }} />
-                        )}
-                    </div>
+                    <h3>Monthly Spending vs Investing</h3>
+                    <ChartBox tall legend={moneyLegend}>
+                        <Bar data={savingsChartData} options={stackedOptions} />
+                    </ChartBox>
                 </div>
             </div>
         );
@@ -680,7 +673,7 @@ const ExpenseAnalysis = ({ open, onClose }) => {
 
         return (
             <div className="chart-section">
-                <h3>🚨 6-Month Emergency Fund (Inflation Adjusted)</h3>
+                <h3>6-Month Emergency Fund (Inflation Adjusted)</h3>
                 <div className="emergency-fund-card">
                     <div className="ef-item">
                         <div className="ef-value">{formatCurrency(emergencyFund.avgMonthlyExpense)}</div>
@@ -719,31 +712,29 @@ const ExpenseAnalysis = ({ open, onClose }) => {
         emergency: renderEmergency,
     };
 
-    return (
-        <div className="analysis-overlay" onClick={onClose}>
-            <div className="analysis-container" onClick={(e) => e.stopPropagation()}>
-                <div className="analysis-header">
-                    <h2>📊 Financial Analysis</h2>
-                    <button className="analysis-close-btn" onClick={onClose}>✕</button>
-                </div>
-
-                <div className="analysis-tabs">
-                    {TABS.map((tab) => (
-                        <button
-                            key={tab.key}
-                            className={`analysis-tab ${activeTab === tab.key ? 'active' : ''}`}
-                            onClick={() => setActiveTab(tab.key)}
-                        >
-                            {tab.label}
-                        </button>
-                    ))}
-                </div>
-
-                <div className="analysis-content">
-                    {tabContent[activeTab] ? tabContent[activeTab]() : null}
-                </div>
-            </div>
+    const tabs = (
+        <div className="analysis-tabs" ref={tabsRef} role="tablist" aria-label="Financial analysis sections">
+            {TABS.map((tab) => (
+                <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.key}
+                    className={`analysis-tab ${activeTab === tab.key ? 'active' : ''}`}
+                    onClick={() => setActiveTab(tab.key)}
+                >
+                    {tab.label}
+                </button>
+            ))}
         </div>
+    );
+
+    return (
+        <Shell onClose={onClose} tabs={tabs}>
+            <div className="analysis-content" key={activeTab}>
+                {tabContent[activeTab] ? tabContent[activeTab]() : null}
+            </div>
+        </Shell>
     );
 };
 

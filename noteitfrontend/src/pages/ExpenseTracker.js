@@ -7,12 +7,12 @@ import { Container } from 'react-bootstrap';
 import 'chart.js/auto';
 import './Expense.css';
 import '../components/expenses/expenses.css';
-import { PlusCircle } from 'react-bootstrap-icons';
+import { BarChartLine, PlusCircle } from 'react-bootstrap-icons';
 import AddExpense from '../components/AddExpense';
 import Notification from '../components/Notification';
 import ExpenseAnalysis from '../components/ExpenseAnalysis';
 import { MonthStrip, YearPager } from '../components/expenses/YearNavigator';
-import MonthSummaryCard from '../components/expenses/MonthSummaryCard';
+import MonthSummaryCard, { MonthStats } from '../components/expenses/MonthSummaryCard';
 import CategoryBreakdown from '../components/expenses/CategoryBreakdown';
 import SpendCalendar from '../components/expenses/SpendCalendar';
 import TopExpenses from '../components/expenses/TopExpenses';
@@ -465,6 +465,12 @@ const ExpenseTracker = () => {
             today={today}
         />
     );
+    // Linked and working, Gmail is just a status line: it goes last. Not linked, or access removed, it
+    // asks for something, so it stays at the top.
+    const gmailSettled = !!gmail && !!gmail.connected && gmail.status !== 'revoked' && gmail.status !== 'error';
+    const gmailCard = gmail && (
+        <GmailConnect status={gmail} syncRequesting={syncRequesting} onSync={() => requestSync()} />
+    );
     const atToday = year === currentYear && month === today.getMonth() && view === 'month';
 
     return (
@@ -476,33 +482,40 @@ const ExpenseTracker = () => {
                 <PullToRefresh onRefresh={refresh} />
 
                 <div className="xp-wrap">
-                    {gmail && (
-                        <>
-                            <GmailConnect status={gmail} syncRequesting={syncRequesting} onSync={() => requestSync()} />
-                            <PendingDrafts drafts={drafts} acceptingId={acceptingId} onAccept={acceptDraft} onDecline={declineDraft} />
-                        </>
-                    )}
+                    {gmail && !gmailSettled && gmailCard}
 
-                    <YearPager
-                        year={year}
-                        minYear={minYear}
-                        maxYear={maxYear}
-                        spent={yearSpent}
-                        invested={yearInvested}
-                        onChange={changeYear}
-                        onToday={goToToday}
-                        isToday={atToday}
-                        loading={loading}
-                    />
-
-                    <div className="xp-viewbar">
-                        <Segmented
-                            label="View"
-                            value={view}
-                            onChange={setView}
-                            options={[{ value: 'month', label: 'Month' }, { value: 'year', label: 'Year' }]}
+                    <div className="xp-toolbar">
+                        <YearPager
+                            year={year}
+                            minYear={minYear}
+                            maxYear={maxYear}
+                            spent={yearSpent}
+                            invested={yearInvested}
+                            onChange={changeYear}
+                            onToday={goToToday}
+                            isToday={atToday}
+                            loading={loading}
                         />
-                        <ExportControl year={year} tz={TIMEZONE} />
+
+                        <div className="xp-viewbar">
+                            <Segmented
+                                label="View"
+                                value={view}
+                                onChange={setView}
+                                options={[{ value: 'month', label: 'Month' }, { value: 'year', label: 'Year' }]}
+                            />
+                            <button
+                                type="button"
+                                className="xp-export-btn xp-analysis-btn"
+                                onClick={() => setShowAnalysis(true)}
+                                aria-label="Financial analysis"
+                                title="Financial analysis"
+                            >
+                                <BarChartLine size={17} aria-hidden="true" />
+                                <span className="xp-export-label">Analysis</span>
+                            </button>
+                            <ExportControl year={year} tz={TIMEZONE} />
+                        </div>
                     </div>
 
                     {prepared && (
@@ -522,22 +535,39 @@ const ExpenseTracker = () => {
                         </div>
                     )}
 
+                    {gmail && (
+                        <PendingDrafts drafts={drafts} acceptingId={acceptingId} onAccept={acceptDraft} onDecline={declineDraft} />
+                    )}
+
                     {!prepared ? (
                         <Card><p className="xp-empty">Loading your expenses…</p></Card>
                     ) : (
                         <div className={`xp-content ${loading ? 'xp-stale' : ''}`} aria-busy={loading}>
                             {view === 'month' ? (
-                                <>
+                                // Transactions are the main column; everything that explains them sits beside
+                                // (desktop) or below (phones). Placement is in expenses.css (.xp-month).
+                                <div className="xp-month">
                                     <MonthSummaryCard
                                         year={shownYear}
                                         month={month}
                                         items={monthItems}
                                         today={today}
                                         prevMonthSpent={previousMonth.spent}
-                                        lastYearSpent={lastYearSameMonth}
                                         budget={budget}
                                     />
-                                    <div className="xp-grid">
+                                    <div ref={transactionsRef} className="xp-anchor xp-month-main">
+                                        <TransactionList
+                                            year={shownYear}
+                                            month={month}
+                                            monthItems={monthItems}
+                                            yearItems={prepared.items}
+                                            filters={filters}
+                                            onFiltersChange={setFilters}
+                                            onDelete={removeExpense}
+                                            deletingId={deletingId}
+                                        />
+                                    </div>
+                                    <div className="xp-month-side">
                                         <CategoryBreakdown
                                             month={month}
                                             items={monthItems}
@@ -554,22 +584,18 @@ const ExpenseTracker = () => {
                                             selectedDay={filters.day}
                                             onSelectDay={selectDay}
                                         />
-                                    </div>
-                                    {showRecurringCard && recurringCard}
-                                    <TopExpenses items={monthItems} />
-                                    <div ref={transactionsRef} className="xp-anchor">
-                                        <TransactionList
+                                        <MonthStats
                                             year={shownYear}
                                             month={month}
-                                            monthItems={monthItems}
-                                            yearItems={prepared.items}
-                                            filters={filters}
-                                            onFiltersChange={setFilters}
-                                            onDelete={removeExpense}
-                                            deletingId={deletingId}
+                                            items={monthItems}
+                                            today={today}
+                                            lastYearSpent={lastYearSameMonth}
                                         />
+                                        <TopExpenses items={monthItems} />
+                                        {showRecurringCard && recurringCard}
+                                        {gmailSettled && gmailCard}
                                     </div>
-                                </>
+                                </div>
                             ) : (
                                 <>
                                     {summary ? (
@@ -592,19 +618,12 @@ const ExpenseTracker = () => {
                                     {summary && (
                                         <YearByYear years={summary.years} year={shownYear} currentYear={currentYear} onSelectYear={changeYear} />
                                     )}
+                                    {gmailSettled && gmailCard}
                                 </>
                             )}
                         </div>
                     )}
                 </div>
-
-                <button
-                    className="analysis-trigger-btn"
-                    onClick={() => setShowAnalysis(true)}
-                    title="Financial Analysis"
-                >
-                    📊
-                </button>
 
                 <AddExpense fetchExpenses={refresh} request={addRequest}>
                     <button type="button" style={buttonStyle} className="btn btn-success" aria-label="Add expense" title="Add expense">

@@ -2,15 +2,12 @@
 
 .analysis-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.85);
-  backdrop-filter: blur(12px);
+  inset: 0;
+  background: #1e1e1e; /* solid: a see-through one let the page behind smudge the charts */
   z-index: 2000;
   overflow-y: auto;
-  animation: fadeIn 0.3s ease;
+  overscroll-behavior: contain;
+  animation: fadeIn 0.2s ease;
 }
 
 @keyframes fadeIn {
@@ -18,93 +15,91 @@
   to { opacity: 1; }
 }
 
-@keyframes slideUp {
-  from { transform: translateY(30px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+/* Title, close and tabs stay put while the section scrolls. */
+.analysis-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: #1e1e1e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
-.analysis-container {
+.analysis-container,
+.analysis-header,
+.analysis-tabs {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 20px;
-  animation: slideUp 0.4s ease 0.1s both;
 }
+
+.analysis-container { padding: 20px 20px calc(32px + env(safe-area-inset-bottom, 0px)); }
 
 .analysis-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px 20px 10px;
 }
 
 .analysis-header h2 {
   color: #fff;
-  font-size: 1.8rem;
+  font-size: 1.5rem;
   font-weight: 700;
   margin: 0;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
 }
 
 .analysis-close-btn {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: #fff;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  font-size: 1.2rem;
   cursor: pointer;
-  transition: all 0.2s ease;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.analysis-close-btn:hover {
-  background: rgba(255, 77, 77, 0.3);
-  border-color: rgba(255, 77, 77, 0.5);
-  transform: rotate(90deg);
-}
+.analysis-close-btn:hover { background: rgba(255, 255, 255, 0.16); }
 
 /* Tab Navigation */
 .analysis-tabs {
+  position: relative;
   display: flex;
-  gap: 4px;
-  margin-bottom: 24px;
+  gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,0.2) transparent;
+  padding: 2px 20px 12px;
+  scrollbar-width: none;
 }
+
+.analysis-tabs::-webkit-scrollbar { display: none; }
 
 .analysis-tab {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.6);
-  padding: 10px 18px;
-  border-radius: 8px;
+  flex: none;
+  min-height: 40px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 0 16px;
+  border-radius: 999px;
   cursor: pointer;
-  font-size: 0.85rem;
-  font-weight: 500;
+  font-size: 0.88rem !important;
+  font-weight: 600 !important;
   white-space: nowrap;
-  transition: all 0.25s ease;
 }
 
-.analysis-tab:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.9);
-}
+.analysis-tab:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 
-.analysis-tab.active {
+.xp-page .analysis-tab.active {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   color: #fff;
-  border-color: transparent;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.35);
+}
+
+.analysis-tab:focus-visible,
+.analysis-close-btn:focus-visible {
+  outline: 2px solid #8f86ff;
+  outline-offset: 2px;
 }
 
 /* Stat Cards Grid */
@@ -120,51 +115,25 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 20px;
-  transition: all 0.3s ease;
-  position: relative;
-  overflow: hidden;
+  min-width: 0;
 }
-
-.stat-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  border-radius: 12px 12px 0 0;
-}
-
-.stat-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
-}
-
-.stat-card-purple::before { background: linear-gradient(90deg, #667eea, #764ba2); }
-.stat-card-green::before { background: linear-gradient(90deg, #43e97b, #38f9d7); }
-.stat-card-orange::before { background: linear-gradient(90deg, #fa709a, #fee140); }
-.stat-card-blue::before { background: linear-gradient(90deg, #4facfe, #00f2fe); }
-.stat-card-red::before { background: linear-gradient(90deg, #f5576c, #ff6b6b); }
-.stat-card-teal::before { background: linear-gradient(90deg, #0abde3, #48dbfb); }
 
 .stat-label {
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 8px;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.85rem;
+  margin-bottom: 6px;
 }
 
 .stat-value {
   color: #fff;
-  font-size: 1.5rem;
-  font-weight: 700;
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-sub {
-  color: rgba(255,255,255,0.4);
-  font-size: 0.75rem;
+  color: rgba(255,255,255,0.55);
+  font-size: 0.78rem;
   margin-top: 4px;
 }
 
@@ -173,31 +142,37 @@
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
-  padding: 24px;
-  margin-bottom: 24px;
+  padding: 20px;
+  margin-bottom: 16px;
+  min-width: 0;
 }
 
 .chart-section h3 {
   color: #fff;
   font-size: 1.1rem;
   font-weight: 600;
-  margin-bottom: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .chart-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
+
+.chart-row > .chart-section { margin-bottom: 0; }
 
 .chart-wrapper {
   position: relative;
   width: 100%;
-  max-height: 350px;
+  height: 300px; /* a real height, never max-height: see ChartBox in ExpenseAnalysis.js */
 }
+
+.chart-wrapper-tall { height: 380px; }
+
+.chart-legend { margin-bottom: 10px; }
+.chart-legend i.line { height: 2px; width: 14px; }
 
 /* Health Score */
 .health-score-container {
@@ -309,8 +284,8 @@
 /* Forecast Cards */
 .forecast-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
 }
 
 .forecast-card {
@@ -342,7 +317,12 @@
 .forecast-month span:last-child {
   color: #fff;
   font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
+
+.forecast-month small { color: rgba(255, 255, 255, 0.55); font-weight: 400; margin-right: 6px; }
+.forecast-month small:last-child { margin-right: 0; }
 
 /* Emergency Fund */
 .emergency-fund-card {
@@ -414,33 +394,6 @@
 .category-bar-fill {
   height: 100%;
   border-radius: 3px;
-  background: linear-gradient(90deg, #667eea, #764ba2);
-}
-
-/* Analysis Button */
-.analysis-trigger-btn {
-  border-radius: 100%;
-  height: 60px;
-  width: 60px;
-  position: fixed;
-  bottom: 90px;
-  right: 20px;
-  z-index: 1000;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  color: #fff;
-  font-size: 1.4rem;
-  cursor: pointer;
-  box-shadow: 0 4px 20px rgba(102, 126, 234, 0.4);
-  transition: all 0.3s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.analysis-trigger-btn:hover {
-  transform: scale(1.1);
-  box-shadow: 0 6px 30px rgba(102, 126, 234, 0.6);
 }
 
 /* No data state */
@@ -453,17 +406,19 @@
 
 /* Responsive */
 @media (max-width: 768px) {
-  .analysis-container {
-    padding: 12px;
-  }
+  .analysis-container { padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .analysis-header { padding: 10px 12px 8px; }
+  .analysis-header h2 { font-size: 1.25rem; }
+  .analysis-tabs { padding: 2px 12px 10px; }
+  .analysis-tab { padding: 0 14px; }
 
-  .analysis-header h2 {
-    font-size: 1.3rem;
-  }
+  .chart-wrapper { height: 240px; }
+  .chart-wrapper-tall { height: 280px; }
 
   .stats-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    margin-bottom: 16px;
   }
 
   .stat-card {
@@ -475,7 +430,7 @@
   }
 
   .chart-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .health-score-container {
@@ -485,36 +440,29 @@
   }
 
   .forecast-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .emergency-fund-card {
     grid-template-columns: 1fr 1fr;
   }
 
-  .analysis-tabs {
-    gap: 3px;
-  }
-
-  .analysis-tab {
-    padding: 8px 12px;
-    font-size: 0.78rem;
-  }
-
   .chart-section {
-    padding: 16px;
+    padding: 16px 14px;
+  }
+
+  .xp-page .category-table th,
+  .xp-page .category-table td,
+  .xp-page .inflation-table th,
+  .xp-page .inflation-table td {
+    padding: 10px 6px;
+    font-size: 0.82rem;
+    letter-spacing: 0;
+    text-transform: none;
   }
 }
 
 @media (max-width: 480px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .emergency-fund-card {
-    grid-template-columns: 1fr;
-  }
-
   .health-gauge {
     width: 150px;
     height: 150px;
